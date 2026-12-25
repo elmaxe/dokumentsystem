@@ -4,6 +4,7 @@ using Dokument.Domain.Backups;
 using Dokument.Domain.Files;
 using Dokument.Domain.Filing;
 using Dokument.Domain.Identity;
+using Dokument.Domain.Integrity;
 using Dokument.Domain.Jobs;
 using Dokument.Domain.Previews;
 using Dokument.Domain.Search;
@@ -48,6 +49,8 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
     public DbSet<Link> Links => Set<Link>();
     public DbSet<BlobTranscript> BlobTranscripts => Set<BlobTranscript>();
     public DbSet<Backup> Backups => Set<Backup>();
+    public DbSet<IntegrityCheck> IntegrityChecks => Set<IntegrityCheck>();
+    public DbSet<IntegrityProblem> IntegrityProblems => Set<IntegrityProblem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -191,6 +194,7 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
         ConfigureFiles(modelBuilder);
         ConfigureJobs(modelBuilder);
         ConfigureBackups(modelBuilder);
+        ConfigureIntegrity(modelBuilder);
         ConfigurePreviews(modelBuilder);
         ConfigureSearch(modelBuilder);
         ConfigureTags(modelBuilder);
@@ -278,6 +282,77 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
                 .OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(b => b.ScheduledFor).IsUnique();
             e.HasIndex(b => b.QueuedAt);
+        });
+    }
+
+    private static void ConfigureIntegrity(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<IntegrityCheck>(e =>
+        {
+            e.ToTable("integrity_checks");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id");
+            e.Property(c => c.Kind)
+                .HasColumnName("kind")
+                .HasConversion(LowercaseEnum<IntegrityCheckKind>());
+            e.Property(c => c.Trigger)
+                .HasColumnName("trigger")
+                .HasConversion(LowercaseEnum<IntegrityCheckTrigger>());
+            e.Property(c => c.RequestedBy).HasColumnName("requested_by");
+            e.Property(c => c.ScheduledFor).HasColumnName("scheduled_for");
+            e.Property(c => c.Status)
+                .HasColumnName("status")
+                .HasConversion(LowercaseEnum<IntegrityCheckStatus>());
+            e.Property(c => c.QueuedAt).HasColumnName("queued_at");
+            e.Property(c => c.StartedAt).HasColumnName("started_at");
+            e.Property(c => c.FinishedAt).HasColumnName("finished_at");
+            e.Property(c => c.LockedUntil).HasColumnName("locked_until");
+            e.Property(c => c.StopRequested).HasColumnName("stop_requested");
+            e.Property(c => c.FilesTotal).HasColumnName("files_total");
+            e.Property(c => c.FilesChecked).HasColumnName("files_checked");
+            e.Property(c => c.BytesTotal).HasColumnName("bytes_total");
+            e.Property(c => c.BytesChecked).HasColumnName("bytes_checked");
+            e.Property(c => c.Missing).HasColumnName("missing");
+            e.Property(c => c.Changed).HasColumnName("changed");
+            e.Property(c => c.ExtraFiles).HasColumnName("extra_files");
+            e.Property(c => c.ExtraBytes).HasColumnName("extra_bytes");
+            e.Property(c => c.CountsFixed).HasColumnName("counts_fixed");
+            e.Property(c => c.ExtraRemovedBy).HasColumnName("extra_removed_by");
+            e.Property(c => c.ExtraRemovedAt).HasColumnName("extra_removed_at");
+            e.Property(c => c.Error).HasColumnName("error");
+            e.Property(c => c.Dismissed).HasColumnName("dismissed");
+            e.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(c => c.RequestedBy)
+                .OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(c => c.ExtraRemovedBy)
+                .OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(c => c.ScheduledFor).IsUnique();
+            e.HasIndex(c => c.QueuedAt);
+        });
+
+        modelBuilder.Entity<IntegrityProblem>(e =>
+        {
+            e.ToTable("integrity_problems");
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(p => p.CheckId).HasColumnName("check_id");
+            e.Property(p => p.Kind)
+                .HasColumnName("kind")
+                .HasConversion(LowercaseEnum<IntegrityProblemKind>());
+            e.Property(p => p.OwnerId).HasColumnName("owner_id");
+            e.Property(p => p.Hash).HasColumnName("hash");
+            e.Property(p => p.Path).HasColumnName("path");
+            e.Property(p => p.Size).HasColumnName("size");
+            e.Property(p => p.ActualSize).HasColumnName("actual_size");
+            e.Property(p => p.ModifiedAt).HasColumnName("modified_at");
+            e.HasOne<IntegrityCheck>()
+                .WithMany()
+                .HasForeignKey(p => p.CheckId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(p => new { p.CheckId, p.Kind });
         });
     }
 

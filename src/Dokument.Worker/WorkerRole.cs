@@ -135,6 +135,7 @@ public static class WorkerRole
         services.AddHostedService<ThumbnailBackfill>();
         services.AddHostedService<ContentBackfill>();
         services.AddHostedService<Backups.BackupRunner>();
+        services.AddHostedService<Integrity.IntegrityRunner>();
         return services;
     }
 

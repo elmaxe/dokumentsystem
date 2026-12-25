@@ -62,6 +62,12 @@ public static class AuditActions
 
     /// <summary>An admin clicked "Back up now" (§19). Scheduled backups aren't audited; the Storage page lists them.</summary>
     public const string BackupRequest = "backup.request";
+
+    /// <summary>An admin clicked "Check now" on the file check (§7). Scheduled checks aren't audited.</summary>
+    public const string FileCheckRequest = "file_check.request";
+
+    /// <summary>An admin removed the extra files a file check found (§7), naming how many and their size.</summary>
+    public const string FileCheckRemoveExtra = "file_check.remove_extra";
     public const string QuotaChange = "user.quota_change";
 
     /// <summary>An admin added, changed or deleted a keyword rule (§13.4).</summary>

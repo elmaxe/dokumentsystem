@@ -3,6 +3,8 @@ import type {
   AdminSettings,
   Backups,
   BackupSettings,
+  FileCheck,
+  FileCheckSettings,
   AdminUser,
   CopyStats,
   MlEndpointStatus,
@@ -77,7 +79,15 @@ export const backupsQuery = queryOptions({
     query.state.data?.backups.some((b) => b.status === "queued" || b.status === "running") ? 2_000 : false,
 });
 
-/** The banner at the top of every admin page. */
+/** The file check (§7), refreshed every few seconds while one is waiting or running. */
+export const fileCheckQuery = queryOptions({
+  queryKey: ["admin", "file-check"],
+  queryFn: (): Promise<FileCheck> => unwrap(api.GET("/api/v1/admin/file-check")),
+  refetchInterval: (query) =>
+    query.state.data?.checks.some((c) => c.status === "queued" || c.status === "running") ? 2_000 : false,
+});
+
+/** The banners at the top of every admin page. */
 export const adminAlertsQuery = queryOptions({
   queryKey: ["admin", "alerts"],
   queryFn: (): Promise<AdminAlerts> => unwrap(api.GET("/api/v1/admin/alerts")),
@@ -88,6 +98,11 @@ export const admin = {
   putBackups: (settings: BackupSettings) => unwrap(api.PUT("/api/v1/admin/settings/backups", { body: settings })),
   backUpNow: () => send(api.POST("/api/v1/admin/backups")),
   dismissBackup: (id: string) => send(api.POST("/api/v1/admin/backups/{id}/dismiss", { params: { path: { id } } })),
+  putFileCheck: (settings: FileCheckSettings) => unwrap(api.PUT("/api/v1/admin/settings/file-check", { body: settings })),
+  checkFilesNow: (kind: "quick" | "full") => send(api.POST("/api/v1/admin/file-check", { body: { kind } })),
+  stopFileCheck: () => send(api.POST("/api/v1/admin/file-check/stop")),
+  dismissFileCheck: (id: string) => send(api.POST("/api/v1/admin/file-check/{id}/dismiss", { params: { path: { id } } })),
+  removeExtraFiles: (id: string) => unwrap(api.POST("/api/v1/admin/file-check/{id}/remove-extra", { params: { path: { id } } })),
   createTagRule: (tag: string, words: string, enabled: boolean) =>
     unwrap(api.POST("/api/v1/admin/tag-rules", { body: { tag, words, enabled } })),
   updateTagRule: (id: string, tag: string, words: string, enabled: boolean) =>

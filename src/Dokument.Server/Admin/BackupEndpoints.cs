@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Dokument.Domain.Audit;
 using Dokument.Domain.Backups;
+using Dokument.Domain.Integrity;
 using Dokument.Infrastructure.Backups;
 using Dokument.Infrastructure.Files;
 using Dokument.Infrastructure.Persistence;
@@ -50,7 +51,7 @@ public static class BackupEndpoints
         admin
             .MapGet("/alerts", GetAlerts)
             .WithName("AdminGetAlerts")
-            .WithDescription("What the banner at the top of every admin page says, if anything.");
+            .WithDescription("What the banners at the top of every admin page say, if anything.");
         return admin;
     }
 
@@ -185,7 +186,16 @@ public static class BackupEndpoints
             alert = new BackupAlertDto(failed, lastGood);
         }
 
-        return TypedResults.Ok(new AdminAlertsDto(alert));
+        // Files people can't open: the latest finished file check found some, and nobody dismissed it.
+        var check = await db
+            .IntegrityChecks.AsNoTracking()
+            .Where(c => c.FinishedAt != null && c.Status != IntegrityCheckStatus.Failed)
+            .OrderByDescending(c => c.FinishedAt)
+            .FirstOrDefaultAsync(ct);
+        var fileCheck = check is { FoundProblems: true, Dismissed: false }
+            ? new FileCheckAlertDto(check.Id, check.FinishedAt!.Value, check.Missing, check.Changed)
+            : null;
+        return TypedResults.Ok(new AdminAlertsDto(alert, fileCheck));
     }
 
     private static async Task<List<BackupDto>> ListAsync(
@@ -286,7 +296,8 @@ public sealed record BackupDto(
 );
 
 /// <param name="Backup">Set while the latest backup failed and nobody dismissed it.</param>
-public sealed record AdminAlertsDto(BackupAlertDto? Backup);
+/// <param name="FileCheck">Set while the latest file check found missing or changed files and nobody dismissed it.</param>
+public sealed record AdminAlertsDto(BackupAlertDto? Backup, FileCheckAlertDto? FileCheck);
 
 /// <param name="LastGoodAt">When the last successful backup finished; null if there never was one.</param>
 public sealed record BackupAlertDto(BackupDto Failed, DateTimeOffset? LastGoodAt);

@@ -92,6 +92,7 @@ public static class AdminEndpoints
         admin.MapPut("/users/{id:guid}/quota", PutUserQuota).WithName("AdminPutUserQuota");
         admin.MapJobEndpoints();
         admin.MapBackupEndpoints();
+        admin.MapFileCheckEndpoints();
         return api;
     }
 
