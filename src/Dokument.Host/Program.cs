@@ -21,6 +21,11 @@ if (args is ["integrity-check", .. var checkArgs])
     return await IntegrityCheckCommand.RunAsync(checkArgs);
 }
 
+if (args is ["export", .. var exportArgs])
+{
+    return await ExportCommand.RunAsync(exportArgs);
+}
+
 var roles = HostRoles.Parse(Environment.GetEnvironmentVariable("ROLE"));
 
 var builder = WebApplication.CreateBuilder(args);

@@ -5,6 +5,8 @@ import type {
   BackupSettings,
   FileCheck,
   FileCheckSettings,
+  ExportOverview,
+  ExportSettings,
   AdminUser,
   CopyStats,
   MlEndpointStatus,
@@ -87,6 +89,14 @@ export const fileCheckQuery = queryOptions({
     query.state.data?.checks.some((c) => c.status === "queued" || c.status === "running") ? 2_000 : false,
 });
 
+/** The export (§7.1), refreshed every few seconds while one is waiting or running. */
+export const exportQuery = queryOptions({
+  queryKey: ["admin", "export"],
+  queryFn: (): Promise<ExportOverview> => unwrap(api.GET("/api/v1/admin/export")),
+  refetchInterval: (query) =>
+    query.state.data?.exports.some((e) => e.status === "queued" || e.status === "running") ? 2_000 : false,
+});
+
 /** The banners at the top of every admin page. */
 export const adminAlertsQuery = queryOptions({
   queryKey: ["admin", "alerts"],
@@ -103,6 +113,10 @@ export const admin = {
   stopFileCheck: () => send(api.POST("/api/v1/admin/file-check/stop")),
   dismissFileCheck: (id: string) => send(api.POST("/api/v1/admin/file-check/{id}/dismiss", { params: { path: { id } } })),
   removeExtraFiles: (id: string) => unwrap(api.POST("/api/v1/admin/file-check/{id}/remove-extra", { params: { path: { id } } })),
+  putExport: (settings: ExportSettings) => unwrap(api.PUT("/api/v1/admin/settings/export", { body: settings })),
+  exportNow: (userId: string | null, includeVersions: boolean) =>
+    send(api.POST("/api/v1/admin/export", { body: { userId, includeVersions } })),
+  stopExport: () => send(api.POST("/api/v1/admin/export/stop")),
   createTagRule: (tag: string, words: string, enabled: boolean) =>
     unwrap(api.POST("/api/v1/admin/tag-rules", { body: { tag, words, enabled } })),
   updateTagRule: (id: string, tag: string, words: string, enabled: boolean) =>

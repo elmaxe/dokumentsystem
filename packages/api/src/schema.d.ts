@@ -2130,6 +2130,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The export folder and its free space, whether to export after each backup, and the recent exports. */
+        get: operations["AdminGetExport"];
+        put?: never;
+        /** @description Queues an export of one person's files or everyone's; the worker starts it within seconds. 409 when there is no export folder or an export is already queued or running. */
+        post: operations["AdminExportNow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Turns exporting everyone's current files after each backup on or off. */
+        put: operations["AdminPutExportSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/export/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stops the queued or running export. 404 when there is none. */
+        post: operations["AdminStopExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/tag-rules": {
         parameters: {
             query?: never;
@@ -2440,6 +2492,68 @@ export interface components {
             /** Format: int32 */
             items: number;
         };
+        ExportDto: {
+            settings: components["schemas"]["ExportSettingsDto"];
+            folder: null | string;
+            folderExists: boolean;
+            /** Format: int64 */
+            freeBytes: null | number;
+            /** Format: int32 */
+            people: number;
+            /** Format: int64 */
+            currentBytes: number;
+            /** Format: int64 */
+            lastExportBytes: null | number;
+            exports: components["schemas"]["ExportRunDto"][];
+        };
+        ExportRequest: {
+            /** Format: uuid */
+            userId: null | string;
+            includeVersions: boolean;
+        };
+        ExportRunDto: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["ExportStatus"];
+            trigger: components["schemas"]["ExportTrigger"];
+            requestedBy: null | string;
+            /** Format: uuid */
+            userId: null | string;
+            userName: null | string;
+            userEmail: null | string;
+            includeVersions: boolean;
+            folder: string;
+            /** Format: date-time */
+            queuedAt: string;
+            /** Format: date-time */
+            startedAt: null | string;
+            /** Format: date-time */
+            finishedAt: null | string;
+            stopRequested: boolean;
+            /** Format: int32 */
+            filesTotal: number;
+            /** Format: int32 */
+            filesDone: number;
+            /** Format: int64 */
+            bytesTotal: number;
+            /** Format: int64 */
+            bytesDone: number;
+            /** Format: int32 */
+            copied: number;
+            /** Format: int32 */
+            removed: number;
+            /** Format: int32 */
+            skipped: number;
+            skippedFiles: string[];
+            error: null | string;
+        };
+        ExportSettingsDto: {
+            afterBackup: boolean;
+        };
+        /** @enum {unknown} */
+        ExportStatus: "queued" | "running" | "done" | "stopped" | "failed";
+        /** @enum {unknown} */
+        ExportTrigger: "afterBackup" | "admin" | "command";
         ExtraFileDto: {
             path: string;
             /** Format: int64 */
@@ -6853,6 +6967,113 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminGetExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportDto"];
+                };
+            };
+        };
+    };
+    AdminExportNow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportRunDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPutExportSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportSettingsDto"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportSettingsDto"];
+                };
+            };
+        };
+    };
+    AdminStopExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Not Found */
             404: {
                 headers: {

@@ -82,6 +82,7 @@ public static class DependencyInjection
         services.AddScoped<Backups.NameManifest>();
         services.AddScoped<Backups.BackupService>();
         services.AddScoped<Integrity.IntegrityService>();
+        services.AddScoped<Exports.ExportService>();
 
         // Keys live on the originals volume, so they're backed up with it and survive restarts (§21). The worker
         // shares them to read the ML services' API keys.

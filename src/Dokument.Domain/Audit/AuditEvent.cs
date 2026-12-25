@@ -68,6 +68,12 @@ public static class AuditActions
 
     /// <summary>An admin removed the extra files a file check found (§7), naming how many and their size.</summary>
     public const string FileCheckRemoveExtra = "file_check.remove_extra";
+
+    /// <summary>An export started (§7.1), naming whose files and who asked. Written by the system, as is the finish.</summary>
+    public const string ExportStart = "export.start";
+
+    /// <summary>An export finished, stopped or failed, with how many files it copied, removed and skipped.</summary>
+    public const string ExportFinish = "export.finish";
     public const string QuotaChange = "user.quota_change";
 
     /// <summary>An admin added, changed or deleted a keyword rule (§13.4).</summary>

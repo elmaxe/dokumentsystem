@@ -1,4 +1,4 @@
-import { avatarUrl, type AdminSettings, type AdminUser, type BackupSettings, type FileCheckSettings, type ProbeResult } from "@dokument/api";
+import { avatarUrl, type AdminSettings, type AdminUser, type BackupSettings, type ExportRun, type FileCheckSettings, type ProbeResult } from "@dokument/api";
 import { formatBytes, formatDuration } from "@dokument/core";
 import { Avatar, Banner, Button, Dialog, Icon, IconButton, Progress, Switch, TextField, useFormat, useSnackbar } from "@dokument/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,6 +10,7 @@ import {
   admin,
   adminAlertsQuery,
   backupsQuery,
+  exportQuery,
   fileCheckQuery,
   adminSettingsQuery,
   adminUsersQuery,
@@ -26,6 +27,7 @@ const sections = [
   { id: "storage", icon: "hard_drive" },
   { id: "backups", icon: "backup" },
   { id: "fileCheck", icon: "verified" },
+  { id: "export", icon: "folder_copy" },
   { id: "people", icon: "group" },
   { id: "textRecognition", icon: "document_scanner" },
   { id: "videos", icon: "movie" },
@@ -57,6 +59,7 @@ export function AdminStoragePage() {
           <StorageSection key={settings.dataUpdatedAt} settings={settings.data} />
           <BackupsSection />
           <FileCheckSection />
+          <ExportSection />
         </>
       )}
     </AdminFrame>
@@ -1860,6 +1863,314 @@ function FileCheckSchedule({
           ? t("admin.fileCheck.next", { when: next.when, kind: (next.kind === "full" ? t("admin.fileCheck.full") : t("admin.fileCheck.quick")).toLowerCase() })
           : t("admin.fileCheck.nextOff")}
       </span>
+    </div>
+  );
+}
+
+/** The export (§7.1): copies of people's files as ordinary folders, in the export folder. */
+function ExportSection() {
+  const { t, i18n } = useTranslation();
+  const format = useFormat();
+  const toast = useSnackbar();
+  const queryClient = useQueryClient();
+  const query = useQuery(exportQuery);
+  const [choosing, setChoosing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const data = query.data;
+  if (!data) return query.isError ? <Banner tone="error">{t("errors.generic")}</Banner> : <Progress label={t("admin.sections.export")} />;
+
+  const number = (n: number) => n.toLocaleString(i18n.language);
+  const time = (value: string) =>
+    new Intl.DateTimeFormat(i18n.language === "en" ? "en-GB" : i18n.language, { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+  const when = (value: string) => {
+    const date = format.date(value);
+    return date.includes(":") ? date : `${date} ${time(value)}`;
+  };
+  const run = async (action: () => Promise<unknown>, busyMessage?: string) => {
+    setBusy(true);
+    try {
+      await action();
+    } catch (error) {
+      toast(busyMessage && error instanceof ApiError && error.status === 409 ? busyMessage : t("errors.generic"));
+    } finally {
+      setBusy(false);
+      await queryClient.invalidateQueries({ queryKey: ["admin", "export"] });
+    }
+  };
+
+  const active = data.exports.find((e) => e.status === "queued" || e.status === "running");
+  const ready = !!data.folder && data.folderExists;
+  const latest = data.exports.find((e) => e.finishedAt);
+  const name = (e: ExportRun) => e.userName ?? e.userEmail ?? "";
+  const whose = (e: ExportRun) =>
+    e.trigger === "afterBackup"
+      ? t("admin.export.afterBackupRun")
+      : e.userId
+        ? e.includeVersions
+          ? t("admin.export.versionsOf", { name: name(e) })
+          : name(e)
+        : e.includeVersions
+          ? t("admin.export.versionsOf", { name: t("admin.export.everyone") })
+          : t("admin.export.everyone");
+
+  return (
+    <Section
+      id="export"
+      intro={t("admin.export.intro")}
+      action={
+        <Button variant="outlined" icon="file_export" disabled={busy || !!active || !ready} onClick={() => setChoosing(true)}>
+          {t("admin.export.exportNow")}
+        </Button>
+      }
+    >
+      {!data.folder ? (
+        <Banner tone="warning">
+          <strong className="font-semibold">{t("admin.export.notSet")}</strong> {t("admin.export.notSetBody", { folder: "/data/exports" })}
+        </Banner>
+      ) : !data.folderExists ? (
+        <Banner tone="error">{t("admin.export.notFound", { folder: data.folder })}</Banner>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3 rounded-md bg-surface-container-lowest px-4 py-3 text-body-md">
+          <Icon name="folder" className="text-primary" />
+          <span className="min-w-0 flex-1">
+            <strong className="font-semibold">{t("admin.export.folder")}</strong> <code className="font-mono text-body-sm">{data.folder}</code>
+            <span className="text-on-surface-variant">
+              {[
+                data.freeBytes != null && t("admin.export.free", { size: format.bytes(data.freeBytes) }),
+                data.lastExportBytes != null && t("admin.export.lastSize", { size: format.bytes(data.lastExportBytes) }),
+              ]
+                .filter(Boolean)
+                .map((part) => ` · ${part}`)
+                .join("")}
+            </span>
+          </span>
+        </div>
+      )}
+
+      {active && (
+        <div className="flex flex-col gap-3 rounded-md bg-surface-container-lowest p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <Icon name="autorenew" className="text-primary" />
+            <span className="min-w-0 flex-1 text-body-md">
+              <strong className="font-semibold">
+                {active.status === "queued"
+                  ? t("admin.export.queued")
+                  : active.userId
+                    ? t("admin.export.runningOne", { name: name(active) })
+                    : t("admin.export.runningEveryone")}
+              </strong>{" "}
+              <span className="text-on-surface-variant">
+                {[active.includeVersions && t("admin.export.withVersions"), active.requestedBy && t("admin.export.startedBy", { name: active.requestedBy })]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </span>
+            <Button variant="text" disabled={busy || active.stopRequested} onClick={() => void run(admin.stopExport)}>
+              {active.stopRequested ? t("admin.export.stopping") : t("admin.export.stop")}
+            </Button>
+          </div>
+          {active.status === "running" && active.filesTotal > 0 && (
+            <>
+              <Progress
+                label={t("admin.sections.export")}
+                value={Math.round(100 * (active.bytesTotal > 0 ? active.bytesDone / active.bytesTotal : active.filesDone / active.filesTotal))}
+              />
+              <span className="tabular text-body-sm text-on-surface-variant">
+                {t("admin.export.progress", { done: number(active.filesDone), total: number(active.filesTotal), copied: number(active.copied) })}
+                {active.removed > 0 && ` · ${t("admin.export.removed", { count: active.removed })}`}
+              </span>
+            </>
+          )}
+        </div>
+      )}
+
+      {!active && latest?.status === "failed" && latest.error && <Banner tone="error">{latest.error}</Banner>}
+      {!active && latest && latest.skipped > 0 && (
+        <Banner tone="warning">
+          <strong className="font-semibold">{t("admin.export.skippedTitle", { count: latest.skipped })}</strong> {t("admin.export.skippedBody")}
+          <details className="mt-1">
+            <summary className="cursor-pointer text-label-lg">{t("admin.export.showSkipped")}</summary>
+            <ul className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0 font-mono text-body-sm">
+              {latest.skippedFiles.map((file) => (
+                <li key={file} className="break-all">
+                  {file}
+                </li>
+              ))}
+              {latest.skipped > latest.skippedFiles.length && <li>{t("admin.export.andMore", { count: latest.skipped - latest.skippedFiles.length })}</li>}
+            </ul>
+          </details>
+        </Banner>
+      )}
+
+      <ExportSchedule key={String(data.settings.afterBackup)} afterBackup={data.settings.afterBackup} />
+
+      {data.exports.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="m-0 text-title-sm">{t("admin.export.recent")}</h3>
+          <div className="overflow-x-auto rounded-md bg-surface-container-lowest">
+            <table className="w-full border-collapse text-body-md">
+              <thead>
+                <tr className="text-left text-body-sm text-on-surface-variant">
+                  <th className="px-4 py-2.5 font-normal">{t("admin.export.when")}</th>
+                  <th className="px-4 py-2.5 font-normal">{t("admin.export.whose")}</th>
+                  <th className="px-4 py-2.5 font-normal max-sm:hidden">{t("admin.export.took")}</th>
+                  <th className="px-4 py-2.5 font-normal">{t("admin.export.result")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.exports.map((e) => {
+                  const failed = e.status === "failed";
+                  const finished = e.status === "done" || e.status === "stopped";
+                  const result = failed
+                    ? (e.error ?? "")
+                    : !finished
+                      ? t("admin.export.inProgress")
+                      : [
+                          e.status === "stopped" && t("admin.export.resultStopped"),
+                          t("admin.export.resultFiles", { count: e.filesDone }),
+                          e.copied === e.filesDone && e.copied > 0 ? t("admin.export.resultAllCopied") : t("admin.export.resultCopied", { count: e.copied }),
+                          e.removed > 0 && t("admin.export.removed", { count: e.removed }),
+                          e.skipped > 0 && t("admin.export.resultSkipped", { count: e.skipped }),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ");
+                  return (
+                    <tr key={e.id} className={`border-t border-outline-variant/60 align-top ${failed ? "bg-error-container/30" : ""}`}>
+                      <td className="px-4 py-3">
+                        <span className="flex items-center gap-2">
+                          <Icon
+                            name={failed ? "error" : e.status === "done" ? "check_circle" : e.status === "stopped" ? "do_not_disturb_on" : "hourglass_top"}
+                            size="sm"
+                            className={failed ? "text-error" : e.status === "done" ? "text-success" : "text-on-surface-variant"}
+                          />
+                          <span className="tabular">{when(e.finishedAt ?? e.startedAt ?? e.queuedAt)}</span>
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">{whose(e)}</td>
+                      <td className="tabular px-4 py-3 max-sm:hidden">
+                        {e.finishedAt && e.startedAt ? formatDuration((new Date(e.finishedAt).getTime() - new Date(e.startedAt).getTime()) / 1000) : ""}
+                      </td>
+                      <td className={`px-4 py-3 break-words ${failed ? "text-error" : "text-on-surface-variant"}`}>{result}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {choosing && (
+        <ExportDialog
+          people={data.people}
+          size={format.bytes(data.currentBytes)}
+          onClose={() => setChoosing(false)}
+          onStart={(userId, versions) => {
+            setChoosing(false);
+            void run(() => admin.exportNow(userId, versions), t("admin.export.busy"));
+          }}
+        />
+      )}
+    </Section>
+  );
+}
+
+function ExportDialog({
+  people,
+  size,
+  onClose,
+  onStart,
+}: {
+  people: number;
+  size: string;
+  onClose: () => void;
+  onStart: (userId: string | null, includeVersions: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const users = useQuery(adminUsersQuery);
+  const [everyone, setEveryone] = useState(true);
+  const [userId, setUserId] = useState("");
+  const [versions, setVersions] = useState(false);
+  const personId = useId();
+  const sorted = [...(users.data ?? [])].sort((a, b) => a.displayName.localeCompare(b.displayName));
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={t("admin.export.dialogTitle")}
+      width="sm"
+      footer={
+        <>
+          <Button variant="text" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button disabled={!everyone && !userId} onClick={() => onStart(everyone ? null : userId, versions)}>
+            {t("admin.export.start")}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className="mb-2 text-title-sm">{t("admin.export.whoseLegend")}</legend>
+          <label className="flex cursor-pointer items-center gap-3 text-body-lg">
+            <input type="radio" name="export-whose" checked={everyone} onChange={() => setEveryone(true)} className="size-4.5 accent-primary" />
+            <span>
+              {t("admin.export.everyoneOption")}{" "}
+              <span className="text-body-md text-on-surface-variant">· {t("admin.export.everyoneHint", { count: people, size })}</span>
+            </span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-3 text-body-lg">
+            <input type="radio" name="export-whose" checked={!everyone} onChange={() => setEveryone(false)} className="size-4.5 accent-primary" />
+            {t("admin.export.oneOption")}
+          </label>
+          <select
+            id={personId}
+            aria-label={t("admin.export.choosePerson")}
+            value={userId}
+            disabled={everyone}
+            onChange={(event) => setUserId(event.target.value)}
+            className="ml-7.5 h-control rounded-sm border border-outline bg-surface-container-lowest px-3 text-body-lg text-on-surface disabled:opacity-38"
+          >
+            <option value="">{t("admin.export.choosePerson")}</option>
+            {sorted.map((user) => (
+              <option key={user.id} value={user.id}>
+                {user.email ? `${user.displayName} (${user.email})` : user.displayName}
+              </option>
+            ))}
+          </select>
+        </fieldset>
+        <label className="flex cursor-pointer items-start gap-3">
+          <input type="checkbox" checked={versions} onChange={(event) => setVersions(event.target.checked)} className="mt-1 size-4.5 accent-primary" />
+          <span className="flex flex-col">
+            <span className="text-title-sm">{t("admin.export.versions")}</span>
+            <span className="text-body-sm text-on-surface-variant">{t("admin.export.versionsHint")}</span>
+          </span>
+        </label>
+        <p className="m-0 rounded-md bg-surface-container px-4 py-3 text-body-md text-on-surface-variant">{t("admin.export.where")}</p>
+      </div>
+    </Dialog>
+  );
+}
+
+function ExportSchedule({ afterBackup }: { afterBackup: boolean }) {
+  const { t } = useTranslation();
+  const { busy, save } = useSave();
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="m-0 text-title-sm">{t("admin.export.keepTitle")}</h3>
+      <div className="flex items-center gap-4">
+        <label htmlFor={id} className="flex min-w-0 flex-1 cursor-pointer flex-col">
+          <span className="text-title-sm">{t("admin.export.afterBackup")}</span>
+          <span className="text-body-sm text-on-surface-variant">{t("admin.export.afterBackupHint")}</span>
+        </label>
+        <Switch
+          id={id}
+          checked={afterBackup}
+          onCheckedChange={(checked) => !busy && void save(() => admin.putExport({ afterBackup: checked }))}
+        />
+      </div>
     </div>
   );
 }

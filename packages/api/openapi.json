@@ -4418,6 +4418,110 @@
         }
       }
     },
+    "/api/v1/admin/export": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "The export folder and its free space, whether to export after each backup, and the recent exports.",
+        "operationId": "AdminGetExport",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "Queues an export of one person's files or everyone's; the worker starts it within seconds. 409 when there is no export folder or an export is already queued or running.",
+        "operationId": "AdminExportNow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportRunDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings/export": {
+      "put": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "Turns exporting everyone's current files after each backup on or off.",
+        "operationId": "AdminPutExportSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportSettingsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportSettingsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/export/stop": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "Stops the queued or running export. 404 when there is none.",
+        "operationId": "AdminStopExport",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/v1/admin/tag-rules": {
       "get": {
         "tags": [
@@ -5696,6 +5800,238 @@
             "format": "int32"
           }
         }
+      },
+      "ExportDto": {
+        "required": [
+          "settings",
+          "folder",
+          "folderExists",
+          "freeBytes",
+          "people",
+          "currentBytes",
+          "lastExportBytes",
+          "exports"
+        ],
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/ExportSettingsDto"
+          },
+          "folder": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "folderExists": {
+            "type": "boolean"
+          },
+          "freeBytes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "people": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currentBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastExportBytes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "exports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportRunDto"
+            }
+          }
+        }
+      },
+      "ExportRequest": {
+        "required": [
+          "userId",
+          "includeVersions"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "includeVersions": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExportRunDto": {
+        "required": [
+          "id",
+          "status",
+          "trigger",
+          "requestedBy",
+          "userId",
+          "userName",
+          "userEmail",
+          "includeVersions",
+          "folder",
+          "queuedAt",
+          "startedAt",
+          "finishedAt",
+          "stopRequested",
+          "filesTotal",
+          "filesDone",
+          "bytesTotal",
+          "bytesDone",
+          "copied",
+          "removed",
+          "skipped",
+          "skippedFiles",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExportStatus"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/ExportTrigger"
+          },
+          "requestedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "userName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userEmail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "includeVersions": {
+            "type": "boolean"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "queuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "stopRequested": {
+            "type": "boolean"
+          },
+          "filesTotal": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "filesDone": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "bytesTotal": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bytesDone": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "copied": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "removed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "skippedFiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ExportSettingsDto": {
+        "required": [
+          "afterBackup"
+        ],
+        "type": "object",
+        "properties": {
+          "afterBackup": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExportStatus": {
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "stopped",
+          "failed"
+        ]
+      },
+      "ExportTrigger": {
+        "enum": [
+          "afterBackup",
+          "admin",
+          "command"
+        ]
       },
       "ExtraFileDto": {
         "required": [

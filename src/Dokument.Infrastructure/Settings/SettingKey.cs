@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dokument.Domain.Backups;
+using Dokument.Domain.Exports;
 using Dokument.Domain.Identity;
 using Dokument.Domain.Integrity;
 using Dokument.Domain.Jobs;
@@ -192,5 +193,12 @@ public static class SettingKeys
             json.GetProperty("weekly").GetBoolean(),
             json.GetProperty("monthly").GetBoolean()
         )
+    );
+
+    public static readonly SettingKey<ExportSettings> Export = new(
+        "export",
+        ExportSettings.Default,
+        s => new JsonObject { ["afterBackup"] = s.AfterBackup },
+        json => new ExportSettings(json.GetProperty("afterBackup").GetBoolean())
     );
 }

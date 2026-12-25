@@ -14,5 +14,11 @@ public sealed class StorageOptions
     /// <summary>Database dumps.</summary>
     public string BackupsPath { get; set; } = "/data/backups";
 
+    /// <summary>
+    /// Where exports go (docs/design.md §7.1). Optional: empty means no export folder was given, and exports can't run
+    /// until one is, so they never fill a disk nobody chose for them.
+    /// </summary>
+    public string ExportsPath { get; set; } = "";
+
     public IEnumerable<string> All => [OriginalsPath, DerivedPath, BackupsPath];
 }
