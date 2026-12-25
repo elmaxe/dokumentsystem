@@ -1,5 +1,7 @@
+using System.Net;
 using Dokument.Domain.Identity;
 using Dokument.Server.Auth;
+using Dokument.Server.Files;
 using Microsoft.Extensions.Configuration;
 
 namespace Dokument.UnitTests;
@@ -109,6 +111,60 @@ public class AuthHelpersTests
 
         Assert.Throws<InvalidOperationException>(() => PublicUrl.FromConfiguration(config));
     }
+
+    [Fact]
+    public void Trusted_proxies_take_addresses_and_networks()
+    {
+        Assert.Null(TrustedProxies.FromConfiguration(Config("TRUSTED_PROXIES", " ")));
+        var proxies = TrustedProxies.FromConfiguration(
+            Config("TRUSTED_PROXIES", "172.16.0.0/12, 10.0.0.5 ,fd00::/8")
+        )!;
+        Assert.Equal([IPAddress.Parse("10.0.0.5")], proxies.Addresses);
+        Assert.Equal(["172.16.0.0/12", "fd00::/8"], proxies.Networks.Select(n => n.ToString()));
+        Assert.Throws<InvalidOperationException>(() =>
+            TrustedProxies.FromConfiguration(Config("TRUSTED_PROXIES", "caddy"))
+        );
+        Assert.Throws<InvalidOperationException>(() =>
+            TrustedProxies.FromConfiguration(Config("TRUSTED_PROXIES", "10.0.0.0/40"))
+        );
+    }
+
+    [Fact]
+    public void Public_links_take_a_gateway_host_and_a_port()
+    {
+        var none = PublicLinks.FromConfiguration(Config("LINKS_PORT", null));
+        Assert.Null(none.PublicUrl);
+        Assert.Null(none.Port);
+        Assert.Equal(
+            "https://links.example.com/",
+            PublicLinks
+                .FromConfiguration(Config("LINKS_PUBLIC_URL", "https://links.example.com/"))
+                .PublicUrl?.ToString()
+        );
+        Assert.Equal(8081, PublicLinks.FromConfiguration(Config("LINKS_PORT", "8081")).Port);
+        foreach (
+            var url in new[]
+            {
+                "links.example.com",
+                "https://example.com/share",
+                "ftp://links.example.com",
+            }
+        )
+        {
+            Assert.Throws<InvalidOperationException>(() =>
+                PublicLinks.FromConfiguration(Config("LINKS_PUBLIC_URL", url))
+            );
+        }
+
+        Assert.Throws<InvalidOperationException>(() =>
+            PublicLinks.FromConfiguration(Config("LINKS_PORT", "99999"))
+        );
+    }
+
+    private static IConfiguration Config(string key, string? value) =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [key] = value })
+            .Build();
 
     private static OidcSettings Settings(Dictionary<string, string?> values) =>
         OidcSettings.FromConfiguration(

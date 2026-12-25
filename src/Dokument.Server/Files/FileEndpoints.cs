@@ -368,6 +368,18 @@ public static class FileEndpoints
             audited: false,
             ct
         );
+        return await PreviewOf(context, content, original, previews, ct);
+    }
+
+    /// <summary>What the viewer shows for a version: its preview rendition, playable copy or PDF, else the original inline.</summary>
+    internal static async Task<PhysicalFileHttpResult> PreviewOf(
+        HttpContext context,
+        FileContent content,
+        bool? original,
+        PreviewService previews,
+        CancellationToken ct
+    )
+    {
         if (
             await previews.FindAsync(content.Version.BlobHash, RenditionKind.Preview, ct)
                 is { } preview
@@ -436,7 +448,7 @@ public static class FileEndpoints
             : TypedResults.NotFound();
     }
 
-    private static PhysicalFileHttpResult Rendition(HttpContext context, RenditionFile file)
+    internal static PhysicalFileHttpResult Rendition(HttpContext context, RenditionFile file)
     {
         // Renditions are keyed by content, so one only changes when the pipeline improves. A day's caching is plenty.
         context.Response.Headers.CacheControl = "private, max-age=86400";
@@ -693,9 +705,9 @@ public static class FileEndpoints
     )
     {
         var uploaderIds = versions.Select(v => v.UploadedBy).Distinct().ToList();
-        var names = await db
+        var uploaders = await db
             .Users.Where(u => uploaderIds.Contains(u.Id))
-            .ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
+            .ToDictionaryAsync(u => u.Id, ct);
         var retention = (await settings.GetAsync(SettingKeys.Versions, ct)).Retention;
         var purge = retention.PurgeDates(versions, node.CurrentVersionId, time.GetUtcNow());
         return versions
@@ -706,7 +718,8 @@ public static class FileEndpoints
                 v.MimeType,
                 v.OriginalName.Value,
                 v.UploadedBy,
-                names.GetValueOrDefault(v.UploadedBy, ""),
+                uploaders.GetValueOrDefault(v.UploadedBy)?.DisplayName ?? "",
+                uploaders.GetValueOrDefault(v.UploadedBy)?.AvatarVersion,
                 v.UploadedAt,
                 v.ClientModifiedAt,
                 v.KeepForever,

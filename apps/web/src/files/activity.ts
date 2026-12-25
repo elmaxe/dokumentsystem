@@ -1,4 +1,4 @@
-import type { Activity, ActivityListing } from "@dokument/api";
+import { avatarUrl, type Activity, type ActivityListing } from "@dokument/api";
 import type { ActivityEntry } from "@dokument/ui";
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { useTranslation } from "react-i18next";
@@ -40,11 +40,20 @@ const keys: Record<string, string> = {
   "share.change": "shareChange",
   "share.revoke": "shareRevoke",
   "share.leave": "shareLeave",
+  "link.create": "linkCreate",
+  "link.change": "linkChange",
+  "link.revoke": "linkRevoke",
 };
 
 /** One audit event as a line in the Activity tab: who, and what they did, in the person's language. */
 export function activityEntry(t: TFunction, entry: Activity, me: string | undefined, language: string): ActivityEntry {
-  const who = !entry.actor ? t("activity.system") : entry.actor.id === me ? t("activity.you") : entry.actor.name;
+  const who = entry.viaLink
+    ? t("activity.viaLink")
+    : !entry.actor
+      ? t("activity.system")
+      : entry.actor.id === me
+        ? t("activity.you")
+        : entry.actor.name;
   const name = entry.nodeName ?? t("activity.deleted");
   const place = (p: Activity["from"]) =>
     p?.folder ? `“${p.folder.name}”` : p?.top ? t("activity.top") : t("activity.hidden");
@@ -83,5 +92,11 @@ export function activityEntry(t: TFunction, entry: Activity, me: string | undefi
         role,
       });
   }
-  return { id: entry.id, who: entry.actor?.name ?? who, what, at: entry.at };
+  return {
+    id: entry.id,
+    who: entry.actor?.name ?? who,
+    picture: entry.actor ? avatarUrl(entry.actor.id, entry.actor.avatar) : null,
+    what,
+    at: entry.at,
+  };
 }

@@ -91,6 +91,12 @@ export type ActivityListing = components["schemas"]["ActivityListing"];
 export type NodeAccess = components["schemas"]["AccessDto"];
 export type AccessPerson = components["schemas"]["AccessPersonDto"];
 export type SharedItem = components["schemas"]["SharedItemDto"];
+export type ShareLinkDto = components["schemas"]["LinkDto"];
+export type SaveLinkRequest = components["schemas"]["SaveLinkRequest"];
+export type LinkPage = components["schemas"]["LinkPage"];
+export type LinkFolder = components["schemas"]["LinkFolder"];
+export type LinkNode = components["schemas"]["LinkNodeDto"];
+export type LinkNodeDetails = components["schemas"]["LinkNodeDetails"];
 export type TranscriptionSettings = components["schemas"]["TranscriptionSettingsDto"];
 export type TranscriptionProgress = components["schemas"]["TranscriptionProgress"];
 export type PdfInfo = components["schemas"]["PdfDto"];
@@ -112,6 +118,14 @@ export const uploadNodeIdHeader = "Dokument-Node-Id";
 /** Where a file's original bytes are downloaded from: the current version unless one is given. Downloads are audited. */
 export function contentUrl(nodeId: string, versionId?: string, baseUrl = ""): string {
   return `${baseUrl}/api/v1/nodes/${nodeId}/content${versionId ? `?versionId=${versionId}` : ""}`;
+}
+
+/**
+ * A person's profile picture (§5.1), from the `avatar` their DTO carries; null when they have none and initials show
+ * instead. The URL names the picture's version, so it can be cached for good.
+ */
+export function avatarUrl(personId: string, avatar: string | null | undefined, baseUrl = ""): string | null {
+  return avatar ? `${baseUrl}/api/v1/people/${personId}/avatar?v=${encodeURIComponent(avatar)}` : null;
 }
 
 /**
@@ -162,12 +176,39 @@ export function captionsUrl(nodeId: string, baseUrl = ""): string {
   return `${baseUrl}/api/v1/nodes/${nodeId}/captions.vtt`;
 }
 
+/**
+ * What a public link serves (§9), for its page: the same renditions as for people signed in, but only the current
+ * version, and `content` only when the link allows downloads. Nothing here is audited except `content`.
+ */
+export function linkUrls(token: string, baseUrl = "") {
+  const node = (nodeId: string) => `${baseUrl}/api/v1/links/${encodeURIComponent(token)}/nodes/${nodeId}`;
+  return {
+    content: (nodeId: string) => `${node(nodeId)}/content`,
+    thumbnail: (nodeId: string, size: "small" | "medium" = "medium") =>
+      `${node(nodeId)}/thumbnail${size === "small" ? "?size=small" : ""}`,
+    preview: (nodeId: string, { original = false }: { original?: boolean } = {}) =>
+      `${node(nodeId)}/preview${original ? "?original=true" : ""}`,
+    waveform: (nodeId: string) => `${node(nodeId)}/waveform`,
+    seekPreviews: (nodeId: string) => `${node(nodeId)}/seek-previews`,
+  };
+}
+
 /** The RFC 9457 problem body the server sends for refused requests. File operations add a machine-readable code. */
 export type Problem = {
   title?: string;
   detail?: string;
   status?: number;
-  code?: "notFound" | "invalidRequest" | "nameTaken" | "quotaExceeded" | "uploadMismatch" | "uploadBusy" | "forbidden";
+  code?:
+    | "notFound"
+    | "invalidRequest"
+    | "nameTaken"
+    | "quotaExceeded"
+    | "uploadMismatch"
+    | "uploadBusy"
+    | "forbidden"
+    | "linkGone"
+    | "passwordRequired"
+    | "wrongPassword";
   conflictingNodeId?: string;
 };
 

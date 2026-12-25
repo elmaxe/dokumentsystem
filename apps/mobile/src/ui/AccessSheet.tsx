@@ -18,11 +18,14 @@ import { Text } from "./Text";
  * shared with them directly. Leaving asks first.
  */
 export function AccessSheet({
+  open = true,
   node,
   leave: leaving,
   onClose,
   onLeft,
 }: {
+  /** False while it slides away; the parent keeps it mounted until then. */
+  open?: boolean;
   node: NodeDto;
   /** Opens on the question, for Leave in an item's actions. */
   leave?: boolean;
@@ -65,7 +68,7 @@ export function AccessSheet({
 
   return (
     <Sheet
-      open
+      open={open}
       onClose={close}
       title={asking ? t("share.leaveTitle", { name: node.name }) : t("share.peopleWithAccess")}
     >
@@ -155,7 +158,7 @@ export function PersonRow({
       accessibilityLabel={[name, role, sub].filter(Boolean).join(", ")}
       className="min-h-16 flex-row items-center gap-4 py-2 pl-5 pr-4"
     >
-      <Avatar name={person.name} size={40} />
+      <Avatar name={person.name} id={person.id} avatar={person.avatar} size={40} tone={person.id === me ? 1 : 0} />
       <View className="min-w-0 flex-1">
         <Text numberOfLines={1} className="text-on-surface">
           {name}

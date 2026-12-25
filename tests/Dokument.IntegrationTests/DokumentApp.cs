@@ -24,6 +24,8 @@ public sealed class DokumentApp(
 
     public string OriginalsPath => Path.Combine(dataRoot, "originals");
 
+    public string DerivedPath => Path.Combine(dataRoot, "derived");
+
     public string BackupsPath => Path.Combine(dataRoot, "backups");
 
     public string ConnectionString => connectionString;

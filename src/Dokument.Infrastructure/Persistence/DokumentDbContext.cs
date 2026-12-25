@@ -45,6 +45,7 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
     public DbSet<FilingRule> FilingRules => Set<FilingRule>();
     public DbSet<NodeFiling> NodeFilings => Set<NodeFiling>();
     public DbSet<Share> Shares => Set<Share>();
+    public DbSet<Link> Links => Set<Link>();
     public DbSet<BlobTranscript> BlobTranscripts => Set<BlobTranscript>();
     public DbSet<Backup> Backups => Set<Backup>();
 
@@ -87,6 +88,37 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
             e.HasIndex(s => s.GranteeUserId);
         });
 
+        modelBuilder.Entity<Link>(e =>
+        {
+            e.ToTable("links");
+            e.HasKey(l => l.Id);
+            e.Property(l => l.Id).HasColumnName("id");
+            e.Property(l => l.NodeId).HasColumnName("node_id");
+            e.Property(l => l.Token)
+                .HasColumnName("token")
+                .HasConversion(t => t.Value, v => LinkToken.Parse(v));
+            e.Property(l => l.AllowDownload).HasColumnName("allow_download");
+            e.Property(l => l.PasswordHash)
+                .HasColumnName("password_hash")
+                .HasConversion(h => h!.ToBytes(), b => PasswordHash.FromBytes(b));
+            e.Property(l => l.ExpiresAt).HasColumnName("expires_at");
+            e.Property(l => l.CreatedBy).HasColumnName("created_by");
+            e.Property(l => l.CreatedAt).HasColumnName("created_at");
+            e.Property(l => l.RevokedAt).HasColumnName("revoked_at");
+            e.HasOne<Node>()
+                .WithMany()
+                .HasForeignKey(l => l.NodeId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(l => l.CreatedBy)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(l => l.Token).IsUnique();
+
+            // One working link per node; turned-off ones stay for the audit trail.
+            e.HasIndex(l => l.NodeId).IsUnique().HasFilter("revoked_at IS NULL");
+        });
+
         modelBuilder.Entity<Setting>(e =>
         {
             e.ToTable("settings");
@@ -119,6 +151,11 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
                 .HasColumnName("locale")
                 .HasConversion(l => l!.Code, v => UiLanguage.TryParse(v));
             e.Property(u => u.ShowSeconds).HasColumnName("show_seconds");
+            e.Property(u => u.PictureUrl).HasColumnName("picture_url");
+            e.Property(u => u.AvatarVersion).HasColumnName("avatar_version");
+            e.Property(u => u.AvatarSource).HasColumnName("avatar_source");
+            e.Property(u => u.AvatarETag).HasColumnName("avatar_etag");
+            e.Ignore(u => u.Avatar);
             e.Property(u => u.CreatedAt).HasColumnName("created_at");
             e.Property(u => u.LastLoginAt).HasColumnName("last_login_at");
             e.Property(u => u.DisabledAt).HasColumnName("disabled_at");

@@ -14,8 +14,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Dokument.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(DokumentDbContext))]
-    [Migration("20261110212529_Backups")]
-    partial class Backups
+    [Migration("20261111091321_AddAvatars")]
+    partial class AddAvatars
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -80,83 +80,6 @@ namespace Dokument.Infrastructure.Persistence.Migrations
                     b.HasIndex("TargetNodeId", "At");
 
                     b.ToTable("audit_events", (string)null);
-                });
-
-            modelBuilder.Entity("Dokument.Domain.Backups.Backup", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<long?>("DatabaseBytes")
-                        .HasColumnType("bigint")
-                        .HasColumnName("database_bytes");
-
-                    b.Property<bool>("Dismissed")
-                        .HasColumnType("boolean")
-                        .HasColumnName("dismissed");
-
-                    b.Property<string>("Error")
-                        .HasColumnType("text")
-                        .HasColumnName("error");
-
-                    b.Property<string>("ErrorDetail")
-                        .HasColumnType("text")
-                        .HasColumnName("error_detail");
-
-                    b.Property<DateTimeOffset?>("FinishedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("finished_at");
-
-                    b.Property<DateTimeOffset?>("LockedUntil")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("locked_until");
-
-                    b.Property<long?>("ManifestBytes")
-                        .HasColumnType("bigint")
-                        .HasColumnName("manifest_bytes");
-
-                    b.Property<string>("Name")
-                        .HasColumnType("text")
-                        .HasColumnName("name");
-
-                    b.Property<DateTimeOffset>("QueuedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("queued_at");
-
-                    b.Property<Guid?>("RequestedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("requested_by");
-
-                    b.Property<DateTimeOffset?>("ScheduledFor")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("scheduled_for");
-
-                    b.Property<DateTimeOffset?>("StartedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("started_at");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("status");
-
-                    b.Property<string>("Trigger")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("trigger");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("QueuedAt");
-
-                    b.HasIndex("RequestedBy");
-
-                    b.HasIndex("ScheduledFor")
-                        .IsUnique();
-
-                    b.ToTable("backups", (string)null);
                 });
 
             modelBuilder.Entity("Dokument.Domain.Files.Blob", b =>
@@ -755,6 +678,18 @@ namespace Dokument.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AvatarETag")
+                        .HasColumnType("text")
+                        .HasColumnName("avatar_etag");
+
+                    b.Property<string>("AvatarSource")
+                        .HasColumnType("text")
+                        .HasColumnName("avatar_source");
+
+                    b.Property<string>("AvatarVersion")
+                        .HasColumnType("text")
+                        .HasColumnName("avatar_version");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -789,6 +724,10 @@ namespace Dokument.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("oidc_subject");
+
+                    b.Property<string>("PictureUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("picture_url");
 
                     b.Property<long?>("QuotaBytes")
                         .HasColumnType("bigint")
@@ -1527,14 +1466,6 @@ namespace Dokument.Infrastructure.Persistence.Migrations
                     b.HasKey("Key");
 
                     b.ToTable("settings", (string)null);
-                });
-
-            modelBuilder.Entity("Dokument.Domain.Backups.Backup", b =>
-                {
-                    b.HasOne("Dokument.Domain.Identity.User", null)
-                        .WithMany()
-                        .HasForeignKey("RequestedBy")
-                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Dokument.Domain.Files.Blob", b =>
