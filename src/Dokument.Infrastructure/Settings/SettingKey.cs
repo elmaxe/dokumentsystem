@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Dokument.Domain.Audit;
 using Dokument.Domain.Backups;
 using Dokument.Domain.Exports;
 using Dokument.Domain.Identity;
@@ -200,5 +201,16 @@ public static class SettingKeys
         ExportSettings.Default,
         s => new JsonObject { ["afterBackup"] = s.AfterBackup },
         json => new ExportSettings(json.GetProperty("afterBackup").GetBoolean())
+    );
+
+    public static readonly SettingKey<AuditSettings> Audit = new(
+        "audit",
+        AuditSettings.Default,
+        s => new JsonObject { ["keepMonths"] = s.KeepMonths },
+        json => new AuditSettings(
+            json.GetProperty("keepMonths").ValueKind == JsonValueKind.Null
+                ? null
+                : json.GetProperty("keepMonths").GetInt32()
+        )
     );
 }

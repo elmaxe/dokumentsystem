@@ -43,6 +43,11 @@ export type FileCheckRun = components["schemas"]["FileCheckRunDto"];
 export type ExportOverview = components["schemas"]["ExportDto"];
 export type ExportRun = components["schemas"]["ExportRunDto"];
 export type ExportSettings = components["schemas"]["ExportSettingsDto"];
+export type AuditPage = components["schemas"]["AuditPageDto"];
+export type AuditEntry = components["schemas"]["AuditEntryDto"];
+/** The audit log's "What" filter. */
+export type AuditCategory = "files" | "sharing" | "admin";
+export type SystemStatus = components["schemas"]["SystemDto"];
 export type FileCheckSettings = components["schemas"]["FileCheckSettingsDto"];
 export type DamagedFile = components["schemas"]["DamagedFileDto"];
 export type MlEndpointStatus = components["schemas"]["MlEndpointStatus"];

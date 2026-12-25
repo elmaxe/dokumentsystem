@@ -971,8 +971,9 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
 
         modelBuilder.Entity<AuditEvent>(e =>
         {
+            // Partitioned by month on "at" (§18), so the key has to include it.
             e.ToTable("audit_events");
-            e.HasKey(a => a.Id);
+            e.HasKey(a => new { a.Id, a.At });
             e.Property(a => a.Id).HasColumnName("id");
             e.Property(a => a.At).HasColumnName("at");
             e.Property(a => a.ActorUserId).HasColumnName("actor_user_id");

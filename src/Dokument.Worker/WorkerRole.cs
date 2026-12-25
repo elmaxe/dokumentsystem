@@ -137,6 +137,7 @@ public static class WorkerRole
         services.AddHostedService<Backups.BackupRunner>();
         services.AddHostedService<Integrity.IntegrityRunner>();
         services.AddHostedService<Exports.ExportRunner>();
+        services.AddHostedService<Audit.AuditMaintenanceRunner>();
         return services;
     }
 

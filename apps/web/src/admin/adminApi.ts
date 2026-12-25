@@ -7,6 +7,9 @@ import type {
   FileCheckSettings,
   ExportOverview,
   ExportSettings,
+  AuditCategory,
+  AuditPage,
+  SystemStatus,
   AdminUser,
   CopyStats,
   MlEndpointStatus,
@@ -97,6 +100,33 @@ export const exportQuery = queryOptions({
     query.state.data?.exports.some((e) => e.status === "queued" || e.status === "running") ? 2_000 : false,
 });
 
+/** The System page (§22). */
+export const systemQuery = queryOptions({
+  queryKey: ["admin", "system"],
+  queryFn: (): Promise<SystemStatus> => unwrap(api.GET("/api/v1/admin/system")),
+  refetchInterval: 30_000,
+});
+
+/** The audit log's filters (§18). */
+export type AuditFilters = { person: string; what: AuditCategory | ""; days: number | null; q: string };
+
+export function auditParams(filters: AuditFilters, now: number) {
+  return {
+    person: filters.person || undefined,
+    what: filters.what ? [filters.what] : undefined,
+    from: filters.days ? new Date(now - filters.days * 86_400_000).toISOString() : undefined,
+    q: filters.q.trim() || undefined,
+  };
+}
+
+export function fetchAuditPage(filters: AuditFilters, now: number, before?: { at: string; id: string }): Promise<AuditPage> {
+  return unwrap(
+    api.GET("/api/v1/admin/audit", {
+      params: { query: { ...auditParams(filters, now), before: before?.at, beforeId: before?.id } },
+    }),
+  );
+}
+
 /** The banners at the top of every admin page. */
 export const adminAlertsQuery = queryOptions({
   queryKey: ["admin", "alerts"],
@@ -117,6 +147,7 @@ export const admin = {
   exportNow: (userId: string | null, includeVersions: boolean) =>
     send(api.POST("/api/v1/admin/export", { body: { userId, includeVersions } })),
   stopExport: () => send(api.POST("/api/v1/admin/export/stop")),
+  putAudit: (keepMonths: number | null) => unwrap(api.PUT("/api/v1/admin/settings/audit", { body: { keepMonths } })),
   createTagRule: (tag: string, words: string, enabled: boolean) =>
     unwrap(api.POST("/api/v1/admin/tag-rules", { body: { tag, words, enabled } })),
   updateTagRule: (id: string, tag: string, words: string, enabled: boolean) =>

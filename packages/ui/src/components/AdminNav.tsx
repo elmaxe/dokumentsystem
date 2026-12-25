@@ -68,7 +68,7 @@ export function AdminBottomNav({ active, onNavigate, className }: AdminBottomNav
         <BottomNavItem
           key={place.id}
           icon={place.icon}
-          label={t(place.key)}
+          label={t(place.short ?? place.key)}
           active={place.id === active}
           onClick={() => onNavigate(place.id)}
         />
