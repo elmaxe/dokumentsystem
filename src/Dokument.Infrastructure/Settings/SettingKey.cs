@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dokument.Domain.Backups;
 using Dokument.Domain.Identity;
+using Dokument.Domain.Integrity;
 using Dokument.Domain.Jobs;
 using Dokument.Domain.Settings;
 
@@ -180,6 +181,16 @@ public static class SettingKeys
                 ? zone.GetString()
                 : null,
             json.GetProperty("keep").GetInt32()
+        )
+    );
+
+    public static readonly SettingKey<FileCheckSettings> FileCheck = new(
+        "fileCheck",
+        FileCheckSettings.Default,
+        s => new JsonObject { ["weekly"] = s.Weekly, ["monthly"] = s.Monthly },
+        json => new FileCheckSettings(
+            json.GetProperty("weekly").GetBoolean(),
+            json.GetProperty("monthly").GetBoolean()
         )
     );
 }

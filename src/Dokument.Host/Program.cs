@@ -16,6 +16,11 @@ if (args is ["backup", .. var backupArgs])
     return await BackupCommand.RunAsync(backupArgs);
 }
 
+if (args is ["integrity-check", .. var checkArgs])
+{
+    return await IntegrityCheckCommand.RunAsync(checkArgs);
+}
+
 var roles = HostRoles.Parse(Environment.GetEnvironmentVariable("ROLE"));
 
 var builder = WebApplication.CreateBuilder(args);

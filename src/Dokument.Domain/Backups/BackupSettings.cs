@@ -104,7 +104,7 @@ public sealed record BackupSettings(
     }
 
     /// <summary>A wall-clock time in <paramref name="zone"/>. One skipped by a clock change runs an hour later.</summary>
-    private static DateTimeOffset ToInstant(DateTime local, TimeZoneInfo zone)
+    public static DateTimeOffset ToInstant(DateTime local, TimeZoneInfo zone)
     {
         var unspecified = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
         if (zone.IsInvalidTime(unspecified))

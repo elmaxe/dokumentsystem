@@ -1,4 +1,4 @@
-import { avatarUrl, type AdminSettings, type AdminUser, type BackupSettings, type ProbeResult } from "@dokument/api";
+import { avatarUrl, type AdminSettings, type AdminUser, type BackupSettings, type FileCheckSettings, type ProbeResult } from "@dokument/api";
 import { formatBytes, formatDuration } from "@dokument/core";
 import { Avatar, Banner, Button, Dialog, Icon, IconButton, Progress, Switch, TextField, useFormat, useSnackbar } from "@dokument/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,6 +10,7 @@ import {
   admin,
   adminAlertsQuery,
   backupsQuery,
+  fileCheckQuery,
   adminSettingsQuery,
   adminUsersQuery,
   mlStatusQuery,
@@ -24,6 +25,7 @@ import {
 const sections = [
   { id: "storage", icon: "hard_drive" },
   { id: "backups", icon: "backup" },
+  { id: "fileCheck", icon: "verified" },
   { id: "people", icon: "group" },
   { id: "textRecognition", icon: "document_scanner" },
   { id: "videos", icon: "movie" },
@@ -54,6 +56,7 @@ export function AdminStoragePage() {
         <>
           <StorageSection key={settings.dataUpdatedAt} settings={settings.data} />
           <BackupsSection />
+          <FileCheckSection />
         </>
       )}
     </AdminFrame>
@@ -1176,32 +1179,50 @@ function Group({ name, template = "admin.signIn.membersOf" }: { name: string; te
   );
 }
 
-/** The banner on every admin page after a backup failed (§19), until a backup works or someone dismisses it. */
+/**
+ * The banners on every admin page: after a backup failed (§19), until a backup works or someone dismisses it, and
+ * after the file check found missing or damaged files (§7), until a check comes back clean or someone dismisses it.
+ */
 function AdminAlerts() {
   const { t } = useTranslation();
   const format = useFormat();
   const queryClient = useQueryClient();
   const alerts = useQuery(adminAlertsQuery);
   const backup = alerts.data?.backup;
-  if (!backup) return null;
-  const dismiss = async () => {
-    await admin.dismissBackup(backup.failed.id);
+  const fileCheck = alerts.data?.fileCheck;
+  if (!backup && !fileCheck) return null;
+  const dismiss = async (action: () => Promise<unknown>) => {
+    await action();
     await queryClient.invalidateQueries({ queryKey: ["admin", "alerts"] });
   };
+  const close = (action: () => Promise<unknown>) => (
+    <IconButton icon="close" label={t("admin.alerts.dismiss")} size="sm" onClick={() => void dismiss(action)} />
+  );
   return (
-    <Banner
-      tone="error"
-      action={<IconButton icon="close" label={t("admin.alerts.dismiss")} size="sm" onClick={() => void dismiss()} />}
-    >
-      <strong className="font-semibold">{t("admin.alerts.backupFailed")}</strong>{" "}
-      {backup.failed.error && t(`admin.backups.errors.${backup.failed.error}`)}{" "}
-      {backup.lastGoodAt
-        ? t("admin.alerts.lastGood", { when: format.date(backup.lastGoodAt, { inSentence: true }) })
-        : t("admin.alerts.neverGood")}{" "}
-      <Link to="/admin/storage" hash="admin-backups" className="text-label-lg whitespace-nowrap text-on-error-container underline">
-        {t("admin.alerts.seeBackups")}
-      </Link>
-    </Banner>
+    <>
+      {backup && (
+        <Banner tone="error" action={close(() => admin.dismissBackup(backup.failed.id))}>
+          <strong className="font-semibold">{t("admin.alerts.backupFailed")}</strong>{" "}
+          {backup.failed.error && t(`admin.backups.errors.${backup.failed.error}`)}{" "}
+          {backup.lastGoodAt
+            ? t("admin.alerts.lastGood", { when: format.date(backup.lastGoodAt, { inSentence: true }) })
+            : t("admin.alerts.neverGood")}{" "}
+          <Link to="/admin/storage" hash="admin-backups" className="text-label-lg whitespace-nowrap text-on-error-container underline">
+            {t("admin.alerts.seeBackups")}
+          </Link>
+        </Banner>
+      )}
+      {fileCheck && (
+        <Banner tone="error" action={close(() => admin.dismissFileCheck(fileCheck.id))}>
+          <strong className="font-semibold">{t("admin.alerts.fileCheck")}</strong>{" "}
+          {fileCheck.missing > 0 && t("admin.fileCheck.missing", { count: fileCheck.missing })}{" "}
+          {fileCheck.changed > 0 && t("admin.fileCheck.changed", { count: fileCheck.changed })}{" "}
+          <Link to="/admin/storage" hash="admin-fileCheck" className="text-label-lg whitespace-nowrap text-on-error-container underline">
+            {t("admin.alerts.seeFileCheck")}
+          </Link>
+        </Banner>
+      )}
+    </>
   );
 }
 
@@ -1445,6 +1466,400 @@ function BackupSchedule({ settings, nextAt }: { settings: BackupSettings; nextAt
           )
         }
       />
+    </div>
+  );
+}
+
+/** The file check on the Storage page (§7): the latest result, a running check, what it found, and the schedule. */
+function FileCheckSection() {
+  const { t, i18n } = useTranslation();
+  const format = useFormat();
+  const toast = useSnackbar();
+  const queryClient = useQueryClient();
+  const query = useQuery(fileCheckQuery);
+  const [choosing, setChoosing] = useState(false);
+  const [kind, setKind] = useState<"quick" | "full">("quick");
+  const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const data = query.data;
+  if (!data) return query.isError ? <Banner tone="error">{t("errors.generic")}</Banner> : <Progress label={t("admin.sections.fileCheck")} />;
+
+  const number = (n: number) => n.toLocaleString(i18n.language);
+  const time = (value: string) =>
+    new Intl.DateTimeFormat(i18n.language === "en" ? "en-GB" : i18n.language, { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+  const when = (value: string, inSentence = false) => {
+    const date = format.date(value, { inSentence });
+    return date.includes(":") ? date : `${date} ${time(value)}`;
+  };
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin"] });
+  const run = async (action: () => Promise<unknown>, busyMessage?: string) => {
+    setBusy(true);
+    try {
+      await action();
+    } catch (error) {
+      toast(busyMessage && error instanceof ApiError && error.status === 409 ? busyMessage : t("errors.generic"));
+    } finally {
+      setBusy(false);
+      await refresh();
+    }
+  };
+
+  const active = data.checks.find((c) => c.status === "queued" || c.status === "running");
+  const latest = data.latest?.check;
+  const report = data.latest;
+  const damaged = report?.damaged ?? [];
+
+  const removeExtra = () =>
+    run(async () => {
+      setConfirmRemove(false);
+      const removed = await admin.removeExtraFiles(latest!.id);
+      toast(t("admin.fileCheck.removed", { count: removed.files, size: format.bytes(removed.bytes) }));
+    });
+
+  return (
+    <Section
+      id="fileCheck"
+      intro={t("admin.fileCheck.intro")}
+      action={
+        <Button variant="outlined" icon="play_arrow" disabled={busy || !!active} onClick={() => setChoosing(true)}>
+          {t("admin.fileCheck.checkNow")}
+        </Button>
+      }
+    >
+      {active ? (
+        <div className="flex flex-col gap-3 rounded-md bg-surface-container-lowest p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <Icon name="autorenew" className="text-primary" />
+            <span className="min-w-0 flex-1 text-body-md">
+              <strong className="font-semibold">
+                {active.status === "queued"
+                  ? t("admin.fileCheck.queued")
+                  : active.kind === "full"
+                    ? t("admin.fileCheck.runningFull")
+                    : t("admin.fileCheck.runningQuick")}
+              </strong>{" "}
+              {active.requestedBy && <span className="text-on-surface-variant">{active.requestedBy}</span>}
+            </span>
+            <Button variant="text" disabled={busy || active.stopRequested} onClick={() => void run(admin.stopFileCheck)}>
+              {active.stopRequested ? t("admin.fileCheck.stopping") : t("admin.fileCheck.stop")}
+            </Button>
+          </div>
+          {active.status === "running" && active.filesTotal > 0 && (
+            <>
+              <Progress
+                label={t("admin.sections.fileCheck")}
+                value={Math.round(
+                  (100 * (active.kind === "full" && active.bytesTotal > 0 ? active.bytesChecked / active.bytesTotal : active.filesChecked / active.filesTotal)),
+                )}
+              />
+              <span className="tabular text-body-sm text-on-surface-variant">
+                {active.kind === "full"
+                  ? t("admin.fileCheck.progressBytes", {
+                      checked: number(active.filesChecked),
+                      total: number(active.filesTotal),
+                      bytes: format.bytes(active.bytesChecked),
+                      totalBytes: format.bytes(active.bytesTotal),
+                    })
+                  : t("admin.fileCheck.progress", { checked: number(active.filesChecked), total: number(active.filesTotal) })}
+              </span>
+            </>
+          )}
+        </div>
+      ) : !latest ? (
+        <Banner tone="info">{t("admin.fileCheck.none")}</Banner>
+      ) : latest.status === "failed" ? (
+        <Banner tone="error">
+          <strong className="font-semibold">{t("admin.fileCheck.failed", { when: when(latest.finishedAt!, true) })}</strong>
+          {latest.error && (
+            <details className="mt-1">
+              <summary className="cursor-pointer text-label-lg">{t("admin.fileCheck.details")}</summary>
+              <pre className="m-0 mt-1 font-mono text-body-sm break-words whitespace-pre-wrap">{latest.error}</pre>
+            </details>
+          )}
+        </Banner>
+      ) : latest.missing + latest.changed > 0 ? (
+        <Banner tone="error">
+          <strong className="font-semibold">
+            {t("admin.fileCheck.checkedAt", { when: when(latest.finishedAt!, true) })}{" "}
+            {latest.missing > 0 && t("admin.fileCheck.missing", { count: latest.missing })}{" "}
+            {latest.changed > 0 && t("admin.fileCheck.changed", { count: latest.changed })}
+          </strong>{" "}
+          {t("admin.fileCheck.problemsHelp", { originals: "/data/originals" })}
+        </Banner>
+      ) : latest.status === "stopped" ? (
+        <Banner tone="warning">
+          {t("admin.fileCheck.stopped", {
+            when: when(latest.finishedAt!, true),
+            checked: number(latest.filesChecked),
+            total: number(latest.filesTotal),
+          })}
+        </Banner>
+      ) : (
+        <Banner tone="success">
+          <strong className="font-semibold">{t("admin.fileCheck.allThere", { count: latest.filesChecked })}</strong>{" "}
+          {t("admin.fileCheck.checkedAt", { when: when(latest.finishedAt!, true) })}{" "}
+          {data.lastFullAt ? t("admin.fileCheck.contentReadAt", { when: format.date(data.lastFullAt, { inSentence: true }) }) : t("admin.fileCheck.contentNever")}
+        </Banner>
+      )}
+
+      {damaged.length > 0 && latest && (
+        <div className="flex flex-col gap-2">
+          <h3 className="m-0 text-title-sm">{t("admin.fileCheck.damaged")}</h3>
+          <div className="overflow-x-auto rounded-md bg-surface-container-lowest">
+            <table className="w-full border-collapse text-body-md">
+              <thead>
+                <tr className="text-left text-body-sm text-on-surface-variant">
+                  <th className="px-4 py-2.5 font-normal">{t("admin.fileCheck.file")}</th>
+                  <th className="px-4 py-2.5 font-normal max-sm:hidden">{t("admin.fileCheck.owner")}</th>
+                  <th className="px-4 py-2.5 font-normal">{t("admin.fileCheck.problem")}</th>
+                  <th className="px-4 py-2.5 font-normal max-sm:hidden">{t("admin.fileCheck.size")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {damaged.map((problem) => {
+                  const [first, ...rest] = problem.files;
+                  return (
+                    <tr key={problem.path} className="border-t border-outline-variant/60 align-top">
+                      <td className="px-4 py-3">
+                        <span className="flex flex-col gap-0.5">
+                          <span className="break-words">{first ? [...first.folders, first.name].join(" / ") : t("admin.fileCheck.noFile")}</span>
+                          <span className="text-body-sm text-on-surface-variant">
+                            {first &&
+                              [
+                                first.current ? t("admin.fileCheck.currentVersion") : t("admin.fileCheck.version", { number: first.version }),
+                                first.trashed && t("admin.fileCheck.inTrash"),
+                                rest.length > 0 && t("admin.fileCheck.andMore", { count: rest.length }),
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                          </span>
+                          {problem.ownerName && <span className="text-body-sm text-on-surface-variant sm:hidden">{problem.ownerName}</span>}
+                          <span className="font-mono text-body-sm break-all text-on-surface-variant">{problem.path}</span>
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 max-sm:hidden">{problem.ownerName ?? problem.ownerEmail ?? ""}</td>
+                      <td className="px-4 py-3 text-error">{t(`admin.fileCheck.kind.${problem.kind!}`)}</td>
+                      <td className="tabular px-4 py-3 max-sm:hidden">{format.bytes(problem.size)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <span className="text-body-sm text-on-surface-variant">
+            {latest.missing + latest.changed > damaged.length &&
+              `${t("admin.fileCheck.shown", { shown: number(damaged.length), count: latest.missing + latest.changed })} `}
+            {latest.changed > 0 && `${t("admin.fileCheck.changedHelp")} `}
+            <a href={`/api/v1/admin/file-check/${latest.id}/problems.csv`} download className="text-label-lg text-primary underline">
+              {t("admin.fileCheck.downloadCsv")}
+            </a>
+          </span>
+        </div>
+      )}
+
+      {latest && latest.extraFiles > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="m-0 text-title-sm">{t("admin.fileCheck.extraTitle")}</h3>
+          <div className="flex flex-col gap-3 rounded-md bg-surface-container-lowest p-4 text-body-md">
+            <span>
+              {t("admin.fileCheck.extraBody", { count: latest.extraFiles, size: format.bytes(latest.extraBytes), folder: "/data/originals/blobs" })}
+            </span>
+            {latest.extraRemovedAt ? (
+              <span className="text-on-surface-variant">
+                {t("admin.fileCheck.removedBy", { name: latest.extraRemovedBy ?? "", when: when(latest.extraRemovedAt, true) })}
+              </span>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                <Button variant="outlined" icon="delete" disabled={busy || !!active} onClick={() => setConfirmRemove(true)}>
+                  {t("admin.fileCheck.removeExtra", { count: latest.extraFiles })}
+                </Button>
+              </div>
+            )}
+            {(report?.extra.length ?? 0) > 0 && (
+              <details>
+                <summary className="cursor-pointer text-label-lg text-primary">{t("admin.fileCheck.showExtra")}</summary>
+                <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0 font-mono text-body-sm text-on-surface-variant">
+                  {report!.extra.map((file) => (
+                    <li key={file.path} className="break-all">
+                      {file.path} · {format.bytes(file.size)}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <span className="text-body-sm text-on-surface-variant">{t("admin.fileCheck.extraHint")}</span>
+          </div>
+        </div>
+      )}
+
+      {latest && latest.countsFixed > 0 && (
+        <Banner tone="warning" icon="build">
+          <strong className="font-semibold">{t("admin.fileCheck.countsFixed", { count: latest.countsFixed })}</strong>{" "}
+          {t("admin.fileCheck.countsFixedBody")}
+        </Banner>
+      )}
+
+      <FileCheckSchedule
+        key={JSON.stringify(data.settings)}
+        settings={data.settings}
+        next={data.nextAt && data.nextKind ? { when: when(data.nextAt, true), kind: data.nextKind } : null}
+      />
+
+      {data.checks.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="m-0 text-title-sm">{t("admin.fileCheck.recent")}</h3>
+          <div className="overflow-x-auto rounded-md bg-surface-container-lowest">
+            <table className="w-full border-collapse text-body-md">
+              <thead>
+                <tr className="text-left text-body-sm text-on-surface-variant">
+                  <th className="px-4 py-2.5 font-normal">{t("admin.fileCheck.when")}</th>
+                  <th className="px-4 py-2.5 font-normal">{t("admin.fileCheck.kindColumn")}</th>
+                  <th className="px-4 py-2.5 font-normal max-sm:hidden">{t("admin.fileCheck.took")}</th>
+                  <th className="px-4 py-2.5 font-normal">{t("admin.fileCheck.result")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.checks.map((check) => {
+                  const problems = check.missing + check.changed > 0;
+                  const done = check.status === "done" || check.status === "stopped";
+                  const result =
+                    check.status === "failed"
+                      ? t("admin.fileCheck.resultFailed")
+                      : !done
+                        ? t("admin.fileCheck.inProgress")
+                        : [
+                            check.status === "stopped" && t("admin.fileCheck.resultStopped"),
+                            check.missing > 0 && t("admin.fileCheck.resultMissing", { count: check.missing }),
+                            check.changed > 0 && t("admin.fileCheck.resultChanged", { count: check.changed }),
+                            !problems && check.status === "done" && t("admin.fileCheck.resultClean"),
+                            check.extraFiles > 0 && t("admin.fileCheck.resultExtra", { count: check.extraFiles }),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ");
+                  const bad = problems || check.status === "failed";
+                  return (
+                    <tr key={check.id} className={`border-t border-outline-variant/60 ${bad ? "bg-error-container/30" : ""}`}>
+                      <td className="px-4 py-3">
+                        <span className="flex items-center gap-2">
+                          <Icon
+                            name={bad ? "error" : check.status === "done" ? "check_circle" : check.status === "stopped" ? "do_not_disturb_on" : "hourglass_top"}
+                            size="sm"
+                            className={bad ? "text-error" : check.status === "done" ? "text-success" : "text-on-surface-variant"}
+                          />
+                          <span className="tabular">{when(check.finishedAt ?? check.startedAt ?? check.queuedAt)}</span>
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">{check.kind === "full" ? t("admin.fileCheck.full") : t("admin.fileCheck.quick")}</td>
+                      <td className="tabular px-4 py-3 max-sm:hidden">
+                        {check.finishedAt && check.startedAt
+                          ? formatDuration((new Date(check.finishedAt).getTime() - new Date(check.startedAt).getTime()) / 1000)
+                          : ""}
+                      </td>
+                      <td className="px-4 py-3 text-on-surface-variant">{result}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <Dialog
+        open={choosing}
+        onOpenChange={setChoosing}
+        title={t("admin.fileCheck.dialogTitle")}
+        width="sm"
+        footer={
+          <>
+            <Button variant="text" onClick={() => setChoosing(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              onClick={() => {
+                setChoosing(false);
+                void run(() => admin.checkFilesNow(kind), t("admin.fileCheck.busy"));
+              }}
+            >
+              {t("admin.fileCheck.start")}
+            </Button>
+          </>
+        }
+      >
+        <div role="radiogroup" aria-label={t("admin.fileCheck.dialogTitle")} className="flex flex-col gap-2">
+          {(["quick", "full"] as const).map((option) => (
+            <label key={option} className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-on-surface/8">
+              <input
+                type="radio"
+                name="file-check-kind"
+                checked={kind === option}
+                onChange={() => setKind(option)}
+                className="mt-1 size-4.5 accent-primary"
+              />
+              <span className="flex flex-col">
+                <span className="text-title-sm">{t(`admin.fileCheck.${option}`)}</span>
+                <span className="text-body-sm text-on-surface-variant">{t(`admin.fileCheck.${option}Hint`)}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={confirmRemove}
+        onOpenChange={setConfirmRemove}
+        title={t("admin.fileCheck.removeTitle")}
+        description={latest ? t("admin.fileCheck.removeText", { count: latest.extraFiles, size: format.bytes(latest.extraBytes) }) : undefined}
+        width="sm"
+        footer={
+          <>
+            <Button variant="text" onClick={() => setConfirmRemove(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button variant="danger" onClick={() => void removeExtra()}>
+              {t("admin.fileCheck.remove")}
+            </Button>
+          </>
+        }
+      />
+    </Section>
+  );
+}
+
+function FileCheckSchedule({
+  settings,
+  next,
+}: {
+  settings: FileCheckSettings;
+  next: { when: string; kind: "quick" | "full" | null } | null;
+}) {
+  const { t } = useTranslation();
+  const { busy, save } = useSave();
+  const weeklyId = useId();
+  const monthlyId = useId();
+  const put = (change: Partial<FileCheckSettings>) => !busy && void save(() => admin.putFileCheck({ ...settings, ...change }));
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="m-0 text-title-sm">{t("admin.fileCheck.automatic")}</h3>
+      {(
+        [
+          { id: weeklyId, key: "weekly", checked: settings.weekly },
+          { id: monthlyId, key: "monthly", checked: settings.monthly },
+        ] as const
+      ).map((row) => (
+        <div key={row.key} className="flex items-center gap-4">
+          <label htmlFor={row.id} className="flex min-w-0 flex-1 cursor-pointer flex-col">
+            <span className="text-title-sm">{t(`admin.fileCheck.${row.key}`)}</span>
+            <span className="text-body-sm text-on-surface-variant">{t(`admin.fileCheck.${row.key}Hint`)}</span>
+          </label>
+          <Switch id={row.id} checked={row.checked} onCheckedChange={(checked) => put({ [row.key]: checked })} />
+        </div>
+      ))}
+      <span className="text-body-sm text-on-surface-variant">
+        {next
+          ? t("admin.fileCheck.next", { when: next.when, kind: (next.kind === "full" ? t("admin.fileCheck.full") : t("admin.fileCheck.quick")).toLowerCase() })
+          : t("admin.fileCheck.nextOff")}
+      </span>
     </div>
   );
 }

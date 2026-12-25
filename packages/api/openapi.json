@@ -4210,7 +4210,7 @@
         "tags": [
           "Admin"
         ],
-        "description": "What the banner at the top of every admin page says, if anything.",
+        "description": "What the banners at the top of every admin page say, if anything.",
         "operationId": "AdminGetAlerts",
         "responses": {
           "200": {
@@ -4222,6 +4222,198 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/file-check": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "The automatic checks, the running check if any, the latest check's findings and the recent checks.",
+        "operationId": "AdminGetFileCheck",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileCheckDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "Queues a check; the worker starts it within seconds. 409 when one is already queued or running.",
+        "operationId": "AdminCheckFilesNow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckFilesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileCheckRunDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings/file-check": {
+      "put": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "Turns the weekly and monthly checks on or off.",
+        "operationId": "AdminPutFileCheckSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileCheckSettingsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileCheckSettingsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/file-check/stop": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "Stops the queued or running check. 404 when there is none.",
+        "operationId": "AdminStopFileCheck",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/file-check/{id}/dismiss": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "Hides the banner about what this check found.",
+        "operationId": "AdminDismissFileCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/file-check/{id}/remove-extra": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "Deletes the extra files this check found that are still extra and at least a day old. Only for the latest finished check.",
+        "operationId": "AdminRemoveExtraFiles",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedExtraDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/file-check/{id}/problems.csv": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "Everything this check found, as CSV.",
+        "operationId": "AdminFileCheckCsv",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -4643,7 +4835,8 @@
       },
       "AdminAlertsDto": {
         "required": [
-          "backup"
+          "backup",
+          "fileCheck"
         ],
         "type": "object",
         "properties": {
@@ -4654,6 +4847,16 @@
               },
               {
                 "$ref": "#/components/schemas/BackupAlertDto"
+              }
+            ]
+          },
+          "fileCheck": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FileCheckAlertDto"
               }
             ]
           }
@@ -4770,6 +4973,42 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "AffectedFileDto": {
+        "required": [
+          "nodeId",
+          "folders",
+          "name",
+          "version",
+          "current",
+          "trashed"
+        ],
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "trashed": {
+            "type": "boolean"
           }
         }
       },
@@ -5088,6 +5327,17 @@
           }
         }
       },
+      "CheckFilesRequest": {
+        "required": [
+          "kind"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/IntegrityCheckKind"
+          }
+        }
+      },
       "CopyFromContentRequest": {
         "required": [
           "folderId",
@@ -5198,6 +5448,55 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "DamagedFileDto": {
+        "required": [
+          "kind",
+          "path",
+          "size",
+          "actualSize",
+          "ownerName",
+          "ownerEmail",
+          "files"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/IntegrityProblemKind"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "actualSize": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "ownerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerEmail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffectedFileDto"
+            }
           }
         }
       },
@@ -5395,6 +5694,285 @@
           "items": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "ExtraFileDto": {
+        "required": [
+          "path",
+          "size",
+          "modifiedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "modifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "FileCheckAlertDto": {
+        "required": [
+          "id",
+          "finishedAt",
+          "missing",
+          "changed"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "changed": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "FileCheckDto": {
+        "required": [
+          "settings",
+          "nextAt",
+          "nextKind",
+          "storedFiles",
+          "lastFullAt",
+          "latest",
+          "checks"
+        ],
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/FileCheckSettingsDto"
+          },
+          "nextAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "nextKind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IntegrityCheckKind"
+              }
+            ]
+          },
+          "storedFiles": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastFullAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "latest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FileCheckReportDto"
+              }
+            ]
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileCheckRunDto"
+            }
+          }
+        }
+      },
+      "FileCheckReportDto": {
+        "required": [
+          "check",
+          "damaged",
+          "extra"
+        ],
+        "type": "object",
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/FileCheckRunDto"
+          },
+          "damaged": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DamagedFileDto"
+            }
+          },
+          "extra": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtraFileDto"
+            }
+          }
+        }
+      },
+      "FileCheckRunDto": {
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "trigger",
+          "requestedBy",
+          "queuedAt",
+          "startedAt",
+          "finishedAt",
+          "stopRequested",
+          "filesTotal",
+          "filesChecked",
+          "bytesTotal",
+          "bytesChecked",
+          "missing",
+          "changed",
+          "extraFiles",
+          "extraBytes",
+          "countsFixed",
+          "extraRemovedBy",
+          "extraRemovedAt",
+          "error",
+          "dismissed"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/IntegrityCheckKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/IntegrityCheckStatus"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/IntegrityCheckTrigger"
+          },
+          "requestedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "queuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "stopRequested": {
+            "type": "boolean"
+          },
+          "filesTotal": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "filesChecked": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "bytesTotal": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bytesChecked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "changed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "extraFiles": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "extraBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "countsFixed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "extraRemovedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "extraRemovedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dismissed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "FileCheckSettingsDto": {
+        "required": [
+          "weekly",
+          "monthly"
+        ],
+        "type": "object",
+        "properties": {
+          "weekly": {
+            "type": "boolean"
+          },
+          "monthly": {
+            "type": "boolean"
           }
         }
       },
@@ -6059,6 +6637,36 @@
             }
           }
         }
+      },
+      "IntegrityCheckKind": {
+        "enum": [
+          "quick",
+          "full",
+          null
+        ]
+      },
+      "IntegrityCheckStatus": {
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "stopped",
+          "failed"
+        ]
+      },
+      "IntegrityCheckTrigger": {
+        "enum": [
+          "schedule",
+          "admin",
+          "command"
+        ]
+      },
+      "IntegrityProblemKind": {
+        "enum": [
+          "missing",
+          "changed",
+          "extra"
+        ]
       },
       "JobDto": {
         "required": [
@@ -7578,6 +8186,23 @@
             "items": {
               "$ref": "#/components/schemas/RecognizedWordDto"
             }
+          }
+        }
+      },
+      "RemovedExtraDto": {
+        "required": [
+          "files",
+          "bytes"
+        ],
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

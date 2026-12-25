@@ -1,6 +1,6 @@
 # Dokumentsystem — Design Document
 
-> Status: **Draft v0.60** · Last updated: 2026-12-25
+> Status: **Draft v0.61** · Last updated: 2026-12-25
 >
 > A self-hosted, free and open-source alternative to Google Drive, in the spirit of
 > [Immich](https://immich.app). Built to run on a home NAS with Docker.
@@ -187,7 +187,7 @@ Images are published to GHCR for amd64 and arm64: `edge` from the default branch
 ### 4.3 Configuration
 
 - **Environment variables, for bootstrap only:** DB connection (`DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE`, or `ConnectionStrings__Dokument`), OIDC issuer/client, paths, `PUBLIC_URL`, `TRUSTED_PROXIES`, `LINKS_PORT`, `LINKS_PUBLIC_URL`, `ROLE`, the standard `OTEL_*` variables and `METRICS_PORT` (§22.1).
-- **Everything else is admin settings stored in the DB** and edited on the admin settings page (`/admin`, admins only). Each is one row of `settings` (key → JSON); a missing row means the default, so a fresh install needs no seeding. Each section of the page saves on its own, and every change writes a `settings.change` audit event naming the key (never the value). Built so far (decisions 17, 18, 24, 32, 33 and 51): the default quota, the backup schedule, trash and version retention, text recognition on or off, video copies (when they're made and their size), the Gotenberg URL, the ML URLs and the ClamAV address. Sign-in is shown on the page read-only, because OIDC stays in environment variables (§5). The rest of the list below follows as its features land:
+- **Everything else is admin settings stored in the DB** and edited on the admin settings page (`/admin`, admins only). Each is one row of `settings` (key → JSON); a missing row means the default, so a fresh install needs no seeding. Each section of the page saves on its own, and every change writes a `settings.change` audit event naming the key (never the value). Built so far (decisions 17, 18, 24, 32, 33, 51 and 52): the default quota, the backup schedule, the automatic file checks, trash and version retention, text recognition on or off, video copies (when they're made and their size), the Gotenberg URL, the ML URLs and the ClamAV address. Sign-in is shown on the page read-only, because OIDC stays in environment variables (§5). The rest of the list below follows as its features land:
   - quota defaults
   - trash and version retention
   - SMTP
@@ -409,7 +409,12 @@ Notes:
   3. `fsync`, then `rename()` to `blobs/{owner_id}/…`, where the owner is the file's owner (the folder owner for uploads into a shared folder, §9). If the owner already has the blob, drop the temp file.
   4. Commit the DB transaction: the blob row (`ON CONFLICT (owner_id, hash) DO NOTHING`), the node or version, `ref_count + 1`, the quota and the audit event.
 - **Blob deletion** happens only in the purge job (§12): when `ref_count` drops to 0, the blob is deleted **after** the DB commit (outbox pattern).
-- **Integrity job:** a scheduled sweep finds orphaned blobs, missing blobs and checksum mismatches (bit rot), and reports to admins.
+- **Integrity job ("File check" in the UI, built, decision 52):** a scheduled sweep finds orphaned blobs, missing blobs and checksum mismatches (bit rot), and reports to admins.
+  - **Quick check, every Sunday:** every `blobs` row has its file at the recorded size, and versions whose blob has no row count as missing. **Full check, the first Sunday of the month instead:** also reads each file and compares its SHA-256. Both start an hour after the backup time, in the backups' time zone (§19), and either can be turned off; "Check now" on Admin › Storage asks for either.
+  - **Extra files** are files under `blobs/` that no row names, at least a day old (an upload may be finishing). A check never deletes them: an admin removes them with a button on the Storage page after a confirm, which the server does (it owns the originals; checks run in the worker, which only reads them), checking each again under the blob's lock.
+  - **Wrong reference counts** are fixed automatically: each blob whose `ref_count` isn't the number of its owner's versions using it is counted again under the blob's lock (the one uploads and the purge take), so a version added or removed meanwhile is counted right. Too low a count could have let the purge delete a file in use.
+  - **The report** lists missing and changed files with whose they are and which files and versions use them (all of them as CSV), the extra files, and the counts fixed. While the latest check found missing or changed files, a banner shows on every admin page until a check comes back clean or an admin dismisses it (until notifications, §20).
+  - **Like backups,** the `integrity_checks` table is the list and the queue (one at a time, a claim renewed as it goes, Stop takes effect at the next file); problems are kept in `integrity_problems`, at most 10,000 of each kind, and the newest 30 checks are kept. `dokument integrity-check [--content]` runs one from the command line and exits 1 when files are missing or changed.
 - **Each person's files are in their own folder** (decision 23), named by their user id. Only the bytes they own are there, so the folder's size is their used storage (§17), and one person can be backed up, moved or removed on their own. Access is still decided in the database: every node has an `owner_id`, every request goes through `NodeAccess`, and downloads go by node id, never by hash.
   - The cost: the same bytes from two people are stored twice. Copying a file someone shared with you, and later transferring ownership, copy the bytes into the new owner's folder (to a temp file, then renamed) instead of being instant.
 - **The pool stays unreadable on purpose.** Blobs have no names or extensions; names, types and the tree are in the DB. That is what makes renames and moves a single DB update, keeps writes atomic, and makes versions, trash and dedup plain rows. Readable files come from exports instead (§7.1).
@@ -1123,7 +1128,7 @@ People who are managed in an IdP can get their storage from it instead of from t
   - system: the purge removing expired trash (`node.purge`) and old versions (`version.purge`), and filing rules moving files (`node.move`, `folder.create`, naming the rule, §13.6), with the actor kind `system`
   - **Not logged:** opening a preview or viewing a file. It's too noisy for its value. Downloads of the original *are* logged. (Each person's Recent page remembers their own opens in `recent_files`, which nobody else sees and which isn't part of the audit log, §15.2.)
   - sharing: share granted, changed, revoked or left (`share.grant`, `share.change`, `share.revoke`, `share.leave`, naming the person and role); public links turned on, changed or deleted (`link.create`, `link.change`, `link.revoke`) and opened (`link.access`), and downloads through a link, with the actor kind `link`
-  - admin: settings changed, quota changed, keyword rule added, changed or deleted (`admin.tag_rule`), "Back up now" (`backup.request`; scheduled backups are listed on the Storage page instead), user disabled
+  - admin: settings changed, quota changed, keyword rule added, changed or deleted (`admin.tag_rule`), "Back up now" (`backup.request`; scheduled backups are listed on the Storage page instead), "Check now" on the file check (`file_check.request`) and removing extra files (`file_check.remove_extra`, naming how many and their size), user disabled
 - **Partitioned by month** (from M6; M1 ships a plain table with indexes on `at` and `(target_node_id, at)`). An admin setting controls retention (default 1 year).
 - **Views:**
   - the details panel's **Activity** tab (built, decision 39): what happened to a file, or to a folder and everything in it, newest first, 30 at a time with "Show older" (`GET /nodes/{id}/activity`). Everyone who can see the item sees its changes: uploads, versions, renames, moves (naming folders only when the person can see them), tags, details and text edits, trash and restore, shares. Downloads show only to the owner, and to each person for their own. Admin, account and purge events stay out of it.
@@ -1149,12 +1154,12 @@ People who are managed in an IdP can get their storage from it instead of from t
 - **Documented 3-2-1 guidance:** a DB dump on its own is **not** a backup.
   - Back up `/data/originals` + `/data/backups` together. Ideally use ZFS/Btrfs snapshots plus an off-site copy (e.g. restic, rclone, Hyper Backup).
   - `/data/derived` can be skipped.
-  - Order: dump the DB first, then snapshot the files. Orphan blobs after a restore are harmless (the integrity job cleans them up); missing blobs are not.
+  - Order: dump the DB first, then snapshot the files. Orphan blobs after a restore are harmless (the file check lists them, and an admin removes them, §7); missing blobs are not.
 - **Restore procedure** (tested in CI by `BackupTests`: restored into an empty database, the app starts and every file, version and search hit is back):
   1. Stop the server and worker, and create an empty database (or drop and recreate `dokument`).
   2. pg_search 0.20 writes its BM25 indexes into a dump in a form it can't read back, so restore everything else: `pg_restore --list dump > list`, delete the lines with `_bm25`, then `pg_restore --no-owner --exit-on-error --use-list=list --dbname=dokument dump`.
   3. Start the server. It notices the missing search indexes and makes them again (a while on a big library), then carries on as usual.
-  4. Run an integrity check (coming next in M6).
+  4. Run a file check (§7), e.g. `dokument integrity-check`, to see that every file is there.
 - **If the DB is lost with no usable dump,** the newest name manifest plus `/data/originals/blobs` still give back every file with its name and folder (§7.1).
 
 ---
@@ -1167,7 +1172,7 @@ People who are managed in an IdP can get their storage from it instead of from t
   - Shared with you
   - Quota warning (80% / 95%)
   - Trash purge upcoming
-  - Admins only: job failures above a threshold, backup failed, disk space low, integrity problems. Until this lands, a failed backup is a banner on the admin pages (§19).
+  - Admins only: job failures above a threshold, backup failed, disk space low, integrity problems. Until this lands, a failed backup (§19) and a file check that found missing or changed files (§7) are banners on the admin pages.
 - **Per-user preferences:** a matrix of event × channel (email, in-app).
 - Templates are localized (sv / en), with a plain-text alternative.
 - **Digest mode:** instead of one email per share event, send a daily digest. This avoids spam during bulk sharing.
@@ -1196,7 +1201,7 @@ People who are managed in an IdP can get their storage from it instead of from t
 - Structured logging (Serilog → console/JSON). Log level can be changed from the admin UI.
 - OpenTelemetry traces, metrics and logs, exported over OTLP when configured (§22.1).
 - **Admin "System" page:** versions, extension versions, disk usage, queue stats, ML endpoint status, last backup, integrity report.
-- **CLI inside the container (`dokument …`):** `admin`, `backup` (built, §19), `export`, `integrity-check`, `reindex`, `regenerate`, `migrate`.
+- **CLI inside the container (`dokument …`):** `admin`, `backup` (built, §19), `export`, `integrity-check` (built, §7), `reindex`, `regenerate`, `migrate`.
 
 ### 22.1 OpenTelemetry
 
@@ -1262,7 +1267,7 @@ Telemetry is **off by default** and costs nothing until it is turned on. A house
 | **M3: Search** | Text extraction, Tesseract OCR, pg_search BM25 with Swedish/English, search UI with snippets. **Built:** the metadata stage (exiftool), text from PDFs, Office/ODF and plain text, Tesseract for scans and photos with an admin switch, BM25 over names and text, the search bar with suggestions, the search page with filters, and hits marked in the viewer (decision 26). Then details and text in the file info, with corrections search uses (§13.6, decision 28). Tags with keyword rules came next (§13.4, decision 29). Then filing rules that move tagged files (§13.6, decision 30). |
 | **M4: Sharing** | User shares, public links, Shared with me, SMTP + in-app notifications. **Built so far:** sharing with people, Shared with me, role-aware menus, editors adding to the owner's storage and trash, the move warning, search operators and live updates (decision 39). Public links are built too (decision 48). Notifications are next. |
 | **M5: Mobile** | Expo app: browse, view, upload, search, share target, document scanner, LAN/WAN switching. **Built so far:** the app's foundation (§15.3): sign-in through the token endpoint and callback page, main and local addresses with the session proof, My files, Starred, Recent, Settings, active devices, the offline cache and live updates (decision 37); the viewers, the document scanner, PDF merge and split, then file actions and the Trash, then uploads with the share target and resuming, then search with marks in the viewers, then sharing with people and Activity, then the app's own players with the waveform and seek previews, and the Info screen. Next: public links. |
-| **M6: Ops** | DB dump schedule, integrity job, admin system page, export job and CLI with name manifests (§7.1), docs, multi-arch release. OpenTelemetry (§22.1): the base wiring (OTLP export, standard instrumentation, Serilog sink) can land any time before this; each milestone adds its own spans and `dokument.*` metrics, and M6 adds the `/metrics` port and the docs' collector example. **Built so far:** multi-arch images and the `/metrics` port (from earlier milestones), then scheduled backups with name manifests, "Back up now", `dokument backup` and the restore test (decision 51). Next: the integrity check, export, the System page and audit log, then docs and releases. |
+| **M6: Ops** | DB dump schedule, integrity job, admin system page, export job and CLI with name manifests (§7.1), docs, multi-arch release. OpenTelemetry (§22.1): the base wiring (OTLP export, standard instrumentation, Serilog sink) can land any time before this; each milestone adds its own spans and `dokument.*` metrics, and M6 adds the `/metrics` port and the docs' collector example. **Built so far:** multi-arch images and the `/metrics` port (from earlier milestones), then scheduled backups with name manifests, "Back up now", `dokument backup` and the restore test (decision 51), then the file check (decision 52). Next: export, the System page and audit log, then docs and releases. |
 | **M7: ML** | ML service (OCR+, embeddings, hybrid search, ML tags), remote ML URLs with fallback. Transcription of audio and video into searchable, timed text is pulled ahead as the ML image's first piece, right after the M2 video work (§11.1, decision 34) |
 | **Later** | WebDAV, offline files, push via ntfy/UnifiedPush, groups, optional ClamAV, file-request links (public upload folders), merging Office files and photos into PDFs (§8.4) |
 
@@ -1320,6 +1325,7 @@ Telemetry is **off by default** and costs nothing until it is turned on. A house
 | 49 | Trusted proxies | 2026-11-13: `TRUSTED_PROXIES` lists the reverse proxies whose `X-Forwarded-For` the server believes, walked back to the first untrusted hop; only the client address is taken, since `PUBLIC_URL` sets scheme and host. Unset keeps ASP.NET's loopback-only default. Before this, every visitor behind a proxy shared one rate-limit bucket (§21) |
 | 50 | Links gateway | 2026-11-13: for running Dokumentsystem privately (behind a VPN) with public links still open, a separate, locked-down deployment rather than a path allowlist on the main server: a small gateway image with no secrets, database or storage (chiseled, read-only, non-root, no capabilities) serves a link-only bundle and forwards the link API to a server port that answers nothing else. Our own code rather than an off-the-shelf proxy, so it can check token shapes, strip headers and ship the link page (§9) |
 | 51 | Backups (M6) | 2026-11-10: the worker runs `pg_dump -Fc` plus the name manifest on a schedule of every day / every week / off at a time in the admin's time zone (not cron), keeping 14 by default; the `backups` table is both the list and the queue; "Back up now" on Admin › Storage and `dokument backup`; no download of dumps from the web; until notifications exist, a failed backup is a banner on every admin page until a backup succeeds or it's dismissed. A restore leaves out pg_search's BM25 indexes, which it can't read back from a dump, and the server makes them again on start (§7.1, §19) |
+| 52 | File check (M6) | 2026-12-25: the integrity job is "File check" in the UI and `dokument integrity-check` on the command line; a quick check (each file there at its size) every Sunday and a full one (SHA-256 of each file) on the first Sunday of the month, an hour after the backup time, each can be turned off; extra files are never removed by a check, only by an admin's button, and never under a day old; wrong reference counts are recounted automatically under the blob's lock (Axel chose this over only reporting them); missing and changed files are only reported for now, without marking the versions in the viewer (Axel's choice); a banner on admin pages while the latest check found missing or changed files (§7) |
 
 ## 26. Open questions
 

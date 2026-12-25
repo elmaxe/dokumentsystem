@@ -2017,8 +2017,111 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description What the banner at the top of every admin page says, if anything. */
+        /** @description What the banners at the top of every admin page say, if anything. */
         get: operations["AdminGetAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/file-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The automatic checks, the running check if any, the latest check's findings and the recent checks. */
+        get: operations["AdminGetFileCheck"];
+        put?: never;
+        /** @description Queues a check; the worker starts it within seconds. 409 when one is already queued or running. */
+        post: operations["AdminCheckFilesNow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/file-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Turns the weekly and monthly checks on or off. */
+        put: operations["AdminPutFileCheckSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/file-check/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stops the queued or running check. 404 when there is none. */
+        post: operations["AdminStopFileCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/file-check/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Hides the banner about what this check found. */
+        post: operations["AdminDismissFileCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/file-check/{id}/remove-extra": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Deletes the extra files this check found that are still extra and at least a day old. Only for the latest finished check. */
+        post: operations["AdminRemoveExtraFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/file-check/{id}/problems.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Everything this check found, as CSV. */
+        get: operations["AdminFileCheckCsv"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2134,6 +2237,7 @@ export interface components {
         };
         AdminAlertsDto: {
             backup: null | components["schemas"]["BackupAlertDto"];
+            fileCheck: null | components["schemas"]["FileCheckAlertDto"];
         };
         AdminSettingsDto: {
             storage: components["schemas"]["StorageSettingsDto"];
@@ -2163,6 +2267,16 @@ export interface components {
             lastLoginAt: null | string;
             disabled: boolean;
             avatar: null | string;
+        };
+        AffectedFileDto: {
+            /** Format: uuid */
+            nodeId: string;
+            folders: string[];
+            name: string;
+            /** Format: int32 */
+            version: number;
+            current: boolean;
+            trashed: boolean;
         };
         AuthConfig: {
             enabled: boolean;
@@ -2235,6 +2349,9 @@ export interface components {
             add: null | string[];
             remove: null | string[];
         };
+        CheckFilesRequest: {
+            kind: components["schemas"]["IntegrityCheckKind"];
+        };
         CopyFromContentRequest: {
             /** Format: uuid */
             folderId: null | string;
@@ -2266,6 +2383,17 @@ export interface components {
             /** Format: uuid */
             sessionId: string;
             csrfToken: null | string;
+        };
+        DamagedFileDto: {
+            kind: components["schemas"]["IntegrityProblemKind"];
+            path: string;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            actualSize: null | number;
+            ownerName: null | string;
+            ownerEmail: null | string;
+            files: components["schemas"]["AffectedFileDto"][];
         };
         /** @enum {unknown} */
         DatePrecision: "year" | "month" | "day" | "time";
@@ -2311,6 +2439,82 @@ export interface components {
         EmptyTrashResponse: {
             /** Format: int32 */
             items: number;
+        };
+        ExtraFileDto: {
+            path: string;
+            /** Format: int64 */
+            size: number;
+            /** Format: date-time */
+            modifiedAt: null | string;
+        };
+        FileCheckAlertDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            finishedAt: string;
+            /** Format: int32 */
+            missing: number;
+            /** Format: int32 */
+            changed: number;
+        };
+        FileCheckDto: {
+            settings: components["schemas"]["FileCheckSettingsDto"];
+            /** Format: date-time */
+            nextAt: null | string;
+            nextKind: null | components["schemas"]["IntegrityCheckKind"];
+            /** Format: int32 */
+            storedFiles: number;
+            /** Format: date-time */
+            lastFullAt: null | string;
+            latest: null | components["schemas"]["FileCheckReportDto"];
+            checks: components["schemas"]["FileCheckRunDto"][];
+        };
+        FileCheckReportDto: {
+            check: components["schemas"]["FileCheckRunDto"];
+            damaged: components["schemas"]["DamagedFileDto"][];
+            extra: components["schemas"]["ExtraFileDto"][];
+        };
+        FileCheckRunDto: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["IntegrityCheckKind"];
+            status: components["schemas"]["IntegrityCheckStatus"];
+            trigger: components["schemas"]["IntegrityCheckTrigger"];
+            requestedBy: null | string;
+            /** Format: date-time */
+            queuedAt: string;
+            /** Format: date-time */
+            startedAt: null | string;
+            /** Format: date-time */
+            finishedAt: null | string;
+            stopRequested: boolean;
+            /** Format: int32 */
+            filesTotal: number;
+            /** Format: int32 */
+            filesChecked: number;
+            /** Format: int64 */
+            bytesTotal: number;
+            /** Format: int64 */
+            bytesChecked: number;
+            /** Format: int32 */
+            missing: number;
+            /** Format: int32 */
+            changed: number;
+            /** Format: int32 */
+            extraFiles: number;
+            /** Format: int64 */
+            extraBytes: number;
+            /** Format: int32 */
+            countsFixed: number;
+            extraRemovedBy: null | string;
+            /** Format: date-time */
+            extraRemovedAt: null | string;
+            error: null | string;
+            dismissed: boolean;
+        };
+        FileCheckSettingsDto: {
+            weekly: boolean;
+            monthly: boolean;
         };
         FileDetailsDto: {
             reading: boolean;
@@ -2480,6 +2684,14 @@ export interface components {
                 [key: string]: string[];
             };
         };
+        /** @enum {unknown} */
+        IntegrityCheckKind: "quick" | "full" | null;
+        /** @enum {unknown} */
+        IntegrityCheckStatus: "queued" | "running" | "done" | "stopped" | "failed";
+        /** @enum {unknown} */
+        IntegrityCheckTrigger: "schedule" | "admin" | "command";
+        /** @enum {unknown} */
+        IntegrityProblemKind: "missing" | "changed" | "extra";
         JobDto: {
             /** Format: uuid */
             id: string;
@@ -2862,6 +3074,12 @@ export interface components {
         RecognizedWordsDto: {
             pages: number[];
             words: components["schemas"]["RecognizedWordDto"][];
+        };
+        RemovedExtraDto: {
+            /** Format: int32 */
+            files: number;
+            /** Format: int64 */
+            bytes: number;
         };
         RenameRequest: {
             name: string;
@@ -6458,6 +6676,189 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AdminAlertsDto"];
                 };
+            };
+        };
+    };
+    AdminGetFileCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileCheckDto"];
+                };
+            };
+        };
+    };
+    AdminCheckFilesNow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckFilesRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileCheckRunDto"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPutFileCheckSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileCheckSettingsDto"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileCheckSettingsDto"];
+                };
+            };
+        };
+    };
+    AdminStopFileCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminDismissFileCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminRemoveExtraFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedExtraDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminFileCheckCsv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
