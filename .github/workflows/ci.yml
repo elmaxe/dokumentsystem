@@ -107,6 +107,14 @@ jobs:
       # The worker reads metadata with exiftool and text in scans with Tesseract (docs/design.md §13.2).
       - name: Install exiftool and Tesseract
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl tesseract-ocr tesseract-ocr-swe tesseract-ocr-eng fonts-dejavu-core ffmpeg
+      # Backups and the restore test need pg_dump and pg_restore of our Postgres image's major version (§19).
+      - name: Install the PostgreSQL 17 client
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
+          echo "DOKUMENT_TEST_PG_DUMP=/usr/lib/postgresql/17/bin/pg_dump" >> "$GITHUB_ENV"
+          echo "DOKUMENT_TEST_PG_RESTORE=/usr/lib/postgresql/17/bin/pg_restore" >> "$GITHUB_ENV"
       - run: dotnet test --configuration Release --no-build
       - name: Migrations match the model
         run: dotnet ef migrations has-pending-model-changes -p src/Dokument.Infrastructure -s src/Dokument.Host --configuration Release --no-build
@@ -146,6 +154,14 @@ jobs:
           cache-to: type=gha,mode=max,scope=app
       - uses: docker/build-push-action@v6
         with:
+          context: .
+          file: docker/links/Dockerfile
+          tags: dokumentsystem-links:ci
+          load: true
+          cache-from: type=gha,scope=links
+          cache-to: type=gha,mode=max,scope=links
+      - uses: docker/build-push-action@v6
+        with:
           context: ml
           tags: dokumentsystem-ml:ci
           load: true
@@ -163,6 +179,7 @@ jobs:
           cat > .env <<ENV
           DOKUMENT_IMAGE=dokumentsystem
           DOKUMENT_POSTGRES_IMAGE=dokumentsystem-postgres
+          DOKUMENT_LINKS_IMAGE=dokumentsystem-links
           DOKUMENT_VERSION=ci
           PUID=$(id -u)
           PGID=$(id -g)
@@ -172,8 +189,14 @@ jobs:
           DB_DATA_LOCATION=./ci/postgres
           DB_PASSWORD=ci-password
           ENV
-          docker compose up -d --wait --wait-timeout 180
+          docker compose --profile links up -d --wait --wait-timeout 180
           curl --fail --silent http://localhost:8080/api/v1/server/info
           curl --fail --silent http://localhost:8080/ | grep -q '<div id="root">'
+          # The links gateway serves the link page and reaches the server's link API, and nothing else.
+          curl --fail --silent http://localhost:8090/s/AAAAAAAAAAAAAAAAAAAAAA | grep -q '<div id="root">'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:8090/api/v1/links/AAAAAAAAAAAAAAAAAAAAAA)" = 404
+          curl --silent http://localhost:8090/api/v1/links/AAAAAAAAAAAAAAAAAAAAAA | grep -q linkGone
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:8090/api/v1/server/info)" = 404
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:8090/)" = 404
       - if: failure()
-        run: docker compose logs
+        run: docker compose --profile links logs

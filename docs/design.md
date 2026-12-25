@@ -1,6 +1,6 @@
 # Dokumentsystem — Design Document
 
-> Status: **Draft v0.57** · Last updated: 2026-11-11
+> Status: **Draft v0.61** · Last updated: 2026-12-25
 >
 > A self-hosted, free and open-source alternative to Google Drive, in the spirit of
 > [Immich](https://immich.app). Built to run on a home NAS with Docker.
@@ -186,8 +186,8 @@ Images are published to GHCR for amd64 and arm64: `edge` from the default branch
 
 ### 4.3 Configuration
 
-- **Environment variables, for bootstrap only:** DB connection (`DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE`, or `ConnectionStrings__Dokument`), OIDC issuer/client, paths, `PUBLIC_URL`, `ROLE`, the standard `OTEL_*` variables and `METRICS_PORT` (§22.1).
-- **Everything else is admin settings stored in the DB** and edited on the admin settings page (`/admin`, admins only). Each is one row of `settings` (key → JSON); a missing row means the default, so a fresh install needs no seeding. Each section of the page saves on its own, and every change writes a `settings.change` audit event naming the key (never the value). Built so far (decisions 17, 18, 24, 32 and 33): the default quota, trash and version retention, text recognition on or off, video copies (when they're made and their size), the Gotenberg URL, the ML URLs and the ClamAV address. Sign-in is shown on the page read-only, because OIDC stays in environment variables (§5). The rest of the list below follows as its features land:
+- **Environment variables, for bootstrap only:** DB connection (`DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE`, or `ConnectionStrings__Dokument`), OIDC issuer/client, paths, `PUBLIC_URL`, `TRUSTED_PROXIES`, `LINKS_PORT`, `LINKS_PUBLIC_URL`, `ROLE`, the standard `OTEL_*` variables and `METRICS_PORT` (§22.1).
+- **Everything else is admin settings stored in the DB** and edited on the admin settings page (`/admin`, admins only). Each is one row of `settings` (key → JSON); a missing row means the default, so a fresh install needs no seeding. Each section of the page saves on its own, and every change writes a `settings.change` audit event naming the key (never the value). Built so far (decisions 17, 18, 24, 32, 33 and 51): the default quota, the backup schedule, trash and version retention, text recognition on or off, video copies (when they're made and their size), the Gotenberg URL, the ML URLs and the ClamAV address. Sign-in is shown on the page read-only, because OIDC stays in environment variables (§5). The rest of the list below follows as its features land:
   - quota defaults
   - trash and version retention
   - SMTP
@@ -352,8 +352,11 @@ recent_files(user_id, node_id, at, action {opened|downloaded|uploaded|restored},
 shares(id, node_id, grantee_user_id, role {viewer|editor}, created_by, created_at, seen_at NULL,
        UNIQUE (node_id, grantee_user_id))   -- seen_at: opened since it was shared, so no longer New (§9)
 shared_role(user, path) → 0|1|2              -- SQL function: the highest share on the path's nodes (§9)
-links(id, node_id, token_hash, role {viewer}, allow_download, password_hash NULL,
+links(id, node_id, token UNIQUE, allow_download, password_hash NULL,
       expires_at NULL, created_by, created_at, revoked_at NULL)
+                                             -- one working link per node (UNIQUE node_id WHERE revoked_at IS NULL);
+                                             -- token: the secret in /s/{token}, kept as it is so the owner can copy it;
+                                             -- password_hash: a version byte, then that version's salt and hash (§9)
 
 jobs(id, type, subject, status {queued|running|done|failed}, priority, attempts, run_after,
      locked_by, locked_until, last_error, created_at, finished_at)   -- subject: e.g. a blob hash
@@ -417,6 +420,7 @@ Decided 2026-10-24 (decision 22) over a live mirror of hardlinks, real paths on 
 
 - **Name manifest:** right after each scheduled DB dump (§19), the worker writes `manifest-{timestamp}.jsonl.gz` beside it in `/data/backups`, with the same retention as the dumps. It has one line per version that isn't purged: owner (id, email, display name), path of folder names from the top of My files, name, version number, whether it's current, trashed or kept forever, blob hash, size, MIME type and modified time. Written to a temp file, then renamed, so a half-written manifest never replaces a good one.
   - With the blobs and a manifest, the tree can be rebuilt with no Postgres at all. `dokument export --manifest <file>` does that, and the format is documented so a short script can too.
+  - **Format (built, decision 51):** `manifest-{yyyyMMdd-HHmmss}.jsonl.gz` beside `dokument-{same}.dump`, both named by the backup's start in UTC (a second later if another backup already has that name). One JSON object per line: `{"owner":{"id","email","name"},"path":["Kvitton","2024"],"name":"kvitto.pdf","version":3,"current":true,"trashed":false,"keepForever":false,"hash":"…","size":1234,"mimeType":"application/pdf","modifiedAt":"…","blob":"blobs/{owner id}/ab/cd/{hash}"}`. `path` is the folders from the top of the owner's My files, `blob` is relative to `/data/originals`, and `modifiedAt` is the file's own modified time when the uploader's device sent one, else the upload time. It is read in one repeatable-read snapshot, so a file moved meanwhile is listed in one place.
 - **Export job:** writes a person's files (or everyone's, one folder per person) as an ordinary folder tree with original names and modified times.
   - Runs on the job queue in the worker, which only reads originals, into the optional `/data/exports` volume. Admins start it from the admin Storage page, and the CLI `dokument export --user X --to /path` runs the same code.
   - Writes current versions by default; "include old versions" adds them as `name (v3).ext` in a `.versions/` folder beside each file. Trash is left out.
@@ -520,7 +524,7 @@ Decided 2026-11-04 (decision 43). People merge several PDFs into one, or split o
 
 ## 9. Permissions and sharing
 
-Sharing with people is built (decision 39). Public links and notifications follow in their own PRs.
+Sharing with people (decision 39) and public links (decision 48) are built. Notifications follow in their own PR.
 
 - **Roles:** `owner` (implicit, one per node), `editor`, `viewer`.
   - **Viewer:** see, preview, search, download, and star for themselves.
@@ -541,7 +545,21 @@ Sharing with people is built (decision 39). Public links and notifications follo
 - **The people picker** lists everyone who has signed in and isn't disabled, matched by name or email (`GET /people?q=`, at most 50). Nobody is invited by email address yet.
 - **The share dialog** (owner) adds people as Viewer or Editor, lists the owner and everyone with access, labels roles from a folder above ("Editor of “Projects”, so here too", naming the folder only when the person can see it), and changes or removes this item's own shares. Everyone else sees the same list read-only. The Sharing tab of the details panel shows the same list with "Manage access" for the owner and "Leave" where it applies.
 - **Live updates:** a new topic `shares` goes to the owner and the person on grant, change, remove and leave; the person's open app refetches and says "Alice shared “Projects” with you" (§15.4).
-- **Public links (next PR):** viewer-only (upload-capable "file request" links come later), with optional password, expiry and allow-download flag; links never expire unless a date is set. Access goes through `/s/{token}` and is rate-limited. Every access is audited.
+- **Public links** (built, decision 48): the owner turns on one link per file or folder in the share dialog. Anyone with it can look without signing in; a folder's link covers what is in it now and what is added later, not what is in the trash. Upload-capable "file request" links come later.
+  - **Viewer-only, with what a link viewer doesn't see:** older versions, tags, edited details, places, transcripts, who else has access, and search. They browse folders (the breadcrumbs start at the link's folder), open files in the viewer with the same previews, playable copies, waveforms and seek previews, and download originals only when the link allows it. Previews are shown inline either way, so "Allow download" off still lets people take screenshots, and the settings say so.
+  - **Settings** (`GET`/`PUT`/`DELETE /nodes/{id}/link`, owner only): **expiry** (none unless a last day is set; it stops working at the start of the next day, in the owner's time zone), **password** (4 to 128 characters, hashed with Argon2id, §21) and **Allow download** (on by default). The settings show the address with Copy, and how often it was opened and when last. Turning it off deletes it for good; turning it on again makes a new address.
+  - **The token** is 128 random bits as base64url (`/s/{22 characters}`), stored as it is so the owner can copy the link again. It is a bearer secret like the address itself: anyone who can read the database can already read the files, so hashing or encrypting it would protect nothing.
+  - **The password hash** is bytes whose first byte names the hashing version (1 = Argon2id, 19 MiB, 2 passes, 16-byte salt, 32-byte hash), then that version's salt and hash. A later version can change the algorithm or its cost without breaking passwords already set; checking a password reads the version first.
+  - **Opening one** (`/api/v1/links/{token}`, anonymous) checks that it isn't turned off or expired, that its node isn't in the trash and that its owner isn't disabled. Anything else answers 404 `linkGone` and the page says only "This link no longer works", not even the name. A link with a password answers 401 `passwordRequired` until `POST …/unlock` gets the right one (401 `wrongPassword` otherwise), which sets a cookie scoped to that link's API path for 12 hours, bound to the password, so changing it lets nobody in on the old one.
+  - **Rate-limited** per address: 1,200 requests a minute for browsing (a folder of thumbnails, a video seeking), 10 password tries a minute.
+  - **Audited:** each open (`link.access`, with the link as the actor) and each download (`file.download`, with the link as the actor); turning on, changing and deleting (`link.create`, `link.change`, `link.revoke`, naming what changed but never the password). The Activity tab shows the owner's link changes to everyone with access and downloads through the link to the owner, as "Someone with the link"; opens show only as the count in the settings.
+  - A node with a working link counts as **Shared** for its owner, like one shared with a person.
+  - **From outside while the rest stays private** (decision 50), for example with Dokumentsystem behind a VPN: the **links gateway**, its own image (`dokumentsystem-links`, compose profile `links`), is the only thing on the internet.
+    - It serves the link page (a second Vite entry, `link.html`, with none of the rest of the app's code) at `/s/{token}` and forwards `/api/v1/links/{token}/…` to the server's **links port** (`LINKS_UPSTREAM`, e.g. `http://server:8081`): GET and HEAD, and POST only for `/unlock`. A token of the wrong shape goes no further, and anything else is 404.
+    - It passes on a fixed list of request headers (`Accept`, `Accept-Language`, `Content-Type`, `Range`, the `If-*` headers, `User-Agent`) and only the `dk_link` cookie, sets `X-Forwarded-For` to the visitor, caps bodies at 4 KB and streams responses. It answers with `Referrer-Policy: no-referrer`, so the token never goes along to another site.
+    - It holds no secrets and reaches no database or storage. The image is chiseled (no shell or package manager), runs as a non-root user, read-only, with every capability dropped and `no-new-privileges`, and checks its own health with `healthcheck`.
+    - **The links port** (`LINKS_PORT`, 8081 in compose) is never published: it sits on an internal Docker network shared only with the gateway. On it the server answers only `/api/v1/links/…` and `/health/live`, takes the visitor's address from the gateway's `X-Forwarded-For`, and drops every cookie but `dk_link` and any `Authorization`. Someone who takes over the gateway gets what a link visitor gets.
+    - **`LINKS_PUBLIC_URL`** is the gateway's public address (a host, no path), used for the links owners copy. Unset, links use `PUBLIC_URL` as before. The gateway's own `TRUSTED_PROXIES` names the TLS proxy in front of it.
 - **Notifications (the PR after):** in-app and email when something is shared with you.
 - **Groups:** not in v1. User-to-user shares are enough for a small group. The model leaves room for `grantee_group_id` later.
 
@@ -1048,7 +1066,8 @@ Web components are Radix primitives styled in the shadcn/ui pattern (we own the 
 - **ActionBar:** the selection count plus Share, Download, Move, Trash and More.
 - **UploadTray:** one row per tus upload, in one of the states hashing, uploading, paused, done, duplicate ("Remove this copy") or failed (Retry), each with an icon and words.
 - **DuplicateDialog:** the §8.3 prompt. A batch offers Skip duplicates / Upload all / Review; a single file offers Skip / Upload anyway / Open existing.
-- **ShareDialog:** add people, then people with access (inherited grants are labelled and cannot be lowered), then the public link with expiry, password and download chips. A bottom sheet on phones.
+- **ShareDialog:** add people, then people with access (inherited grants are labelled and cannot be lowered), then the public link: a switch, a line summing up its expiry, download and password, and Copy link and Link settings. A bottom sheet on phones.
+- **LinkSettingsDialog:** the address with Copy and how often it was opened, then Expires (with the last day), Password and Allow download as switches, what a link viewer sees, and Delete link.
 - **VersionHistory:** the Versions tab of the details panel. It marks the current and "Keep forever" versions and warns "Removed in N days" per the retention policy.
 - **StorageMeter:** a warning at 80 % and a critical state at 95 %, in words as well as colour.
 - **FileViewer:** the §14 viewer: a header with the file's name, Share, Download, details and More; the preview; a floating toolbar for pages and zoom; previous/next arrows on wide screens and swipes on phones. States: loading, preparing (the worker is still making the preview), no preview, and failed, each with Download. Opened from search it takes the hits to mark (§14) and shows "Result 3 of 23".
@@ -1105,8 +1124,8 @@ People who are managed in an IdP can get their storage from it instead of from t
   - files: upload, new version, restore version, rename, move, download, trash (`node.trash`), restore (`node.restore`), delete forever (`node.delete_forever`), empty trash (`trash.empty`), tags added or removed (`file.tags_change`, naming the tags), filing rules added, changed, reordered or deleted (`filing_rule.change`), PDFs merged or split (`file.pdf_merge`, `file.pdf_split`, on each new file, naming the sources)
   - system: the purge removing expired trash (`node.purge`) and old versions (`version.purge`), and filing rules moving files (`node.move`, `folder.create`, naming the rule, §13.6), with the actor kind `system`
   - **Not logged:** opening a preview or viewing a file. It's too noisy for its value. Downloads of the original *are* logged. (Each person's Recent page remembers their own opens in `recent_files`, which nobody else sees and which isn't part of the audit log, §15.2.)
-  - sharing: share granted, changed, revoked or left (`share.grant`, `share.change`, `share.revoke`, `share.leave`, naming the person and role); later link created/accessed/revoked
-  - admin: settings changed, quota changed, keyword rule added, changed or deleted (`admin.tag_rule`), user disabled
+  - sharing: share granted, changed, revoked or left (`share.grant`, `share.change`, `share.revoke`, `share.leave`, naming the person and role); public links turned on, changed or deleted (`link.create`, `link.change`, `link.revoke`) and opened (`link.access`), and downloads through a link, with the actor kind `link`
+  - admin: settings changed, quota changed, keyword rule added, changed or deleted (`admin.tag_rule`), "Back up now" (`backup.request`; scheduled backups are listed on the Storage page instead), user disabled
 - **Partitioned by month** (from M6; M1 ships a plain table with indexes on `at` and `(target_node_id, at)`). An admin setting controls retention (default 1 year).
 - **Views:**
   - the details panel's **Activity** tab (built, decision 39): what happened to a file, or to a folder and everything in it, newest first, 30 at a time with "Show older" (`GET /nodes/{id}/activity`). Everyone who can see the item sees its changes: uploads, versions, renames, moves (naming folders only when the person can see them), tags, details and text edits, trash and restore, shares. Downloads show only to the owner, and to each person for their own. Admin, account and purge events stay out of it.
@@ -1117,14 +1136,27 @@ People who are managed in an IdP can get their storage from it instead of from t
 
 ## 19. Backups
 
-- **A scheduled DB dump** run by the worker with `pg_dump -Fc` (the client version matches our Postgres image), into `/data/backups`.
-  - Admin settings: cron schedule (default nightly) and number of dumps to keep (default 14).
+- **A scheduled DB dump** run by the worker with `pg_dump -Fc` (the client version matches our Postgres image), into `/data/backups`, with the name manifest beside it (§7.1).
+  - Admin settings: how often (every day, every week on a chosen day, or off), the time of day in the admin's time zone, and how many backups to keep (default: every day at 03:00, keep 14). Saved as plain fields, not a cron expression, since nobody should have to type one; the browser's IANA zone is saved with them, and until someone saves, the server's own zone applies.
   - Failures notify admins.
+- **Built (decision 51):**
+  - The `backups` table is the record and the queue: one row per backup with its trigger (schedule, an admin's "Back up now", or `dokument backup`), status, sizes and, for a failure, a reason (`noSpace`, `folderNotWritable`, `dumpFailed`, `manifestFailed`, `timedOut`) plus the tool's own words. The worker polls it every 5 s, so "Back up now" starts within seconds, and claims a row like a job (`FOR UPDATE SKIP LOCKED`, a lease of the 2 h timeout plus 10 minutes). One backup runs at a time. Backups aren't jobs on the Jobs page.
+  - The schedule queues each due time once (`scheduled_for` is unique, so two workers can't both queue it). A time missed while the server was off is caught up when the worker starts, but not on a new install with no backups yet, not a time before the schedule was last saved, and not one with any backup queued after it.
+  - Both files are written as `.partial` and renamed when both are done, so a half-written backup never looks like a good one; a failed run deletes its partial files. Before the dump, the worker checks there's at least the last backup's size plus a tenth free.
+  - After each success, successful backups past "keep" are deleted with their files, and failed ones older than the oldest kept (at most 30 are kept).
+  - **Admin › Storage › Backups:** the latest result, the schedule with the next time, "Back up now", the recent backups (when, database and file list sizes, who or what started it, why one failed), the total size and free space, and a reminder to copy the backups off the disk. Dumps can't be downloaded from the web.
+  - **Until notifications land (§20),** a failed backup shows as a banner at the top of every admin page until a later backup succeeds or an admin dismisses it (`GET /api/v1/admin/alerts`).
+  - `dokument backup` runs one now from the command line with the same code (e.g. `docker compose exec worker dotnet /app/dokument.dll backup` before an upgrade) and prints where the files went.
+  - The image installs `postgresql-client-17` from the PostgreSQL project's apt repository (Ubuntu's is 16) and points `Backups__PgDumpCommand` at it.
 - **Documented 3-2-1 guidance:** a DB dump on its own is **not** a backup.
   - Back up `/data/originals` + `/data/backups` together. Ideally use ZFS/Btrfs snapshots plus an off-site copy (e.g. restic, rclone, Hyper Backup).
   - `/data/derived` can be skipped.
   - Order: dump the DB first, then snapshot the files. Orphan blobs after a restore are harmless (the integrity job cleans them up); missing blobs are not.
-- **Restore procedure** documented and tested in CI: restore the dump, start, run an integrity check.
+- **Restore procedure** (tested in CI by `BackupTests`: restored into an empty database, the app starts and every file, version and search hit is back):
+  1. Stop the server and worker, and create an empty database (or drop and recreate `dokument`).
+  2. pg_search 0.20 writes its BM25 indexes into a dump in a form it can't read back, so restore everything else: `pg_restore --list dump > list`, delete the lines with `_bm25`, then `pg_restore --no-owner --exit-on-error --use-list=list --dbname=dokument dump`.
+  3. Start the server. It notices the missing search indexes and makes them again (a while on a big library), then carries on as usual.
+  4. Run an integrity check (coming next in M6).
 - **If the DB is lost with no usable dump,** the newest name manifest plus `/data/originals/blobs` still give back every file with its name and folder (§7.1).
 
 ---
@@ -1137,7 +1169,7 @@ People who are managed in an IdP can get their storage from it instead of from t
   - Shared with you
   - Quota warning (80% / 95%)
   - Trash purge upcoming
-  - Admins only: job failures above a threshold, backup failed, disk space low, integrity problems
+  - Admins only: job failures above a threshold, backup failed, disk space low, integrity problems. Until this lands, a failed backup is a banner on the admin pages (§19).
 - **Per-user preferences:** a matrix of event × channel (email, in-app).
 - Templates are localized (sv / en), with a plain-text alternative.
 - **Digest mode:** instead of one email per share event, send a daily digest. This avoids spam during bulk sharing.
@@ -1146,7 +1178,7 @@ People who are managed in an IdP can get their storage from it instead of from t
 
 ## 21. Security
 
-- **TLS** terminates at the reverse proxy. `PUBLIC_URL` must be set for correct redirects and links. Trusted-proxy configuration for forwarded headers.
+- **TLS** terminates at the reverse proxy. `PUBLIC_URL` must be set for correct redirects and links. `TRUSTED_PROXIES` (addresses or networks, comma-separated) names the proxies whose `X-Forwarded-For` is believed, so rate limits and the audit log see each visitor's own address. Unset, only a proxy on the same machine is trusted, and everyone behind any other proxy shares its address (decision 49).
 - **User content is never rendered in our origin.**
   - Downloads get `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, and a strict CSP sandbox.
   - SVG and HTML are previewed only as rasterized or plain text.
@@ -1166,7 +1198,7 @@ People who are managed in an IdP can get their storage from it instead of from t
 - Structured logging (Serilog → console/JSON). Log level can be changed from the admin UI.
 - OpenTelemetry traces, metrics and logs, exported over OTLP when configured (§22.1).
 - **Admin "System" page:** versions, extension versions, disk usage, queue stats, ML endpoint status, last backup, integrity report.
-- **CLI inside the container (`dokument …`):** `admin`, `export`, `integrity-check`, `reindex`, `regenerate`, `migrate`.
+- **CLI inside the container (`dokument …`):** `admin`, `backup` (built, §19), `export`, `integrity-check`, `reindex`, `regenerate`, `migrate`.
 
 ### 22.1 OpenTelemetry
 
@@ -1230,9 +1262,9 @@ Telemetry is **off by default** and costs nothing until it is turned on. A house
 | **M1: Drive core** | Folders, tus uploads, downloads, rename/move, versioning, trash, quotas, audit, web file browser. **Built so far:** folders, rename/move, tus uploads with the duplicate check, audited downloads, versions (restore, Keep forever), quota reservation, file audit events, the web file browser, the trash with the hourly purge that also enforces version retention, Starred and Recent, folder uploads and live updates. |
 | **M2: Previews** | Worker + job queue, metadata, thumbnails (images/PDF/video), viewers (image/PDF/video/audio/text), Gotenberg Office previews. **Built so far:** the job queue, image and PDF thumbnails with the backfill, the unaudited preview endpoint, the web viewer for images, PDFs, text and browser-playable media, the admin Jobs page with per-file processing status (decision 27), the CodeMirror 6 text viewer and formatted Markdown (decision 31), video posters, audio cover art and playable copies with the admin's Video and audio section (decision 32), and Office previews through Gotenberg (decision 33). M2 is complete; PDF page thumbnails and free search inside a document in the viewer come later. |
 | **M3: Search** | Text extraction, Tesseract OCR, pg_search BM25 with Swedish/English, search UI with snippets. **Built:** the metadata stage (exiftool), text from PDFs, Office/ODF and plain text, Tesseract for scans and photos with an admin switch, BM25 over names and text, the search bar with suggestions, the search page with filters, and hits marked in the viewer (decision 26). Then details and text in the file info, with corrections search uses (§13.6, decision 28). Tags with keyword rules came next (§13.4, decision 29). Then filing rules that move tagged files (§13.6, decision 30). |
-| **M4: Sharing** | User shares, public links, Shared with me, SMTP + in-app notifications. **Built so far:** sharing with people, Shared with me, role-aware menus, editors adding to the owner's storage and trash, the move warning, search operators and live updates (decision 39). Public links and notifications are next. |
+| **M4: Sharing** | User shares, public links, Shared with me, SMTP + in-app notifications. **Built so far:** sharing with people, Shared with me, role-aware menus, editors adding to the owner's storage and trash, the move warning, search operators and live updates (decision 39). Public links are built too (decision 48). Notifications are next. |
 | **M5: Mobile** | Expo app: browse, view, upload, search, share target, document scanner, LAN/WAN switching. **Built so far:** the app's foundation (§15.3): sign-in through the token endpoint and callback page, main and local addresses with the session proof, My files, Starred, Recent, Settings, active devices, the offline cache and live updates (decision 37); the viewers, the document scanner, PDF merge and split, then file actions and the Trash, then uploads with the share target and resuming, then search with marks in the viewers, then sharing with people and Activity, then the app's own players with the waveform and seek previews, and the Info screen. Next: public links. |
-| **M6: Ops** | DB dump schedule, integrity job, admin system page, export job and CLI with name manifests (§7.1), docs, multi-arch release. OpenTelemetry (§22.1): the base wiring (OTLP export, standard instrumentation, Serilog sink) can land any time before this; each milestone adds its own spans and `dokument.*` metrics, and M6 adds the `/metrics` port and the docs' collector example. |
+| **M6: Ops** | DB dump schedule, integrity job, admin system page, export job and CLI with name manifests (§7.1), docs, multi-arch release. OpenTelemetry (§22.1): the base wiring (OTLP export, standard instrumentation, Serilog sink) can land any time before this; each milestone adds its own spans and `dokument.*` metrics, and M6 adds the `/metrics` port and the docs' collector example. **Built so far:** multi-arch images and the `/metrics` port (from earlier milestones), then scheduled backups with name manifests, "Back up now", `dokument backup` and the restore test (decision 51). Next: the integrity check, export, the System page and audit log, then docs and releases. |
 | **M7: ML** | ML service (OCR+, embeddings, hybrid search, ML tags), remote ML URLs with fallback. Transcription of audio and video into searchable, timed text is pulled ahead as the ML image's first piece, right after the M2 video work (§11.1, decision 34) |
 | **Later** | WebDAV, offline files, push via ntfy/UnifiedPush, groups, optional ClamAV, file-request links (public upload folders), merging Office files and photos into PDFs (§8.4) |
 
@@ -1286,6 +1318,10 @@ Telemetry is **off by default** and costs nothing until it is turned on. A house
 | 44 | Signing out at the IdP | 2026-11-07: signing out on the web and in the app also ends the person's session at the IdP (RP-initiated logout) when its discovery lists an `end_session_endpoint`, so signing in again isn't silent (Axel chose web and app together over web only or staying local). The session keeps the IdP's ID token as `id_token_hint`; the IdP returns to `/api/v1/auth/signed-out` (web) or `/api/v1/auth/app-signed-out` (app), which must be registered as post-logout redirect URIs; without the endpoint, sign-out stays local. Ending sessions under Active devices stays local; back-channel logout is later (§5) |
 | 46 | Home Wi-Fi names in the app | 2026-11-10: the app can keep a list of home Wi-Fi names and then tries the local address only on those networks (Axel chose this over keeping the proof alone). Reading the name needs location permission, asked only when a network is added; when the name can't be read the local address is tried anyway, as the proof still protects the token. Partly reverses decision 37 (§15.3) |
 | 47 | Profile pictures | 2026-11-11: pictures come only from the sign-in provider's `picture` claim (`OIDC_PICTURE_CLAIM`, empty = off), no own uploads (Axel's choice); fetched by an `avatar` worker job at every sign-in with the ETag, re-encoded to a 256 px WebP in `/data/derived/avatars/` (Axel chose derived over a volume of its own); local addresses allowed; initials from the display name's first and last word, worked out in the clients (Axel chose this over `given_name` and `family_name`); DTOs carry the picture's version for an immutable URL (§5.1) |
+| 48 | Public links (M4) | 2026-11-07: one link per file or folder, owner only, viewer-only; expiry none unless a last day is set, optional password (Argon2id), Allow download on by default but previews always inline; a 128-bit token stored as it is so the owner can copy it again; password hashes start with a version byte so the hashing can change later; anonymous `/s/{token}` page with folders, the viewer and downloads when allowed, no versions, tags, details, places, transcripts or search; a password unlocks one browser for 12 hours; gone links say nothing about what they were; rate-limited per address; opens and downloads audited with the link as the actor, opens shown as a count in the link settings (§9) |
+| 49 | Trusted proxies | 2026-11-13: `TRUSTED_PROXIES` lists the reverse proxies whose `X-Forwarded-For` the server believes, walked back to the first untrusted hop; only the client address is taken, since `PUBLIC_URL` sets scheme and host. Unset keeps ASP.NET's loopback-only default. Before this, every visitor behind a proxy shared one rate-limit bucket (§21) |
+| 50 | Links gateway | 2026-11-13: for running Dokumentsystem privately (behind a VPN) with public links still open, a separate, locked-down deployment rather than a path allowlist on the main server: a small gateway image with no secrets, database or storage (chiseled, read-only, non-root, no capabilities) serves a link-only bundle and forwards the link API to a server port that answers nothing else. Our own code rather than an off-the-shelf proxy, so it can check token shapes, strip headers and ship the link page (§9) |
+| 51 | Backups (M6) | 2026-11-10: the worker runs `pg_dump -Fc` plus the name manifest on a schedule of every day / every week / off at a time in the admin's time zone (not cron), keeping 14 by default; the `backups` table is both the list and the queue; "Back up now" on Admin › Storage and `dokument backup`; no download of dumps from the web; until notifications exist, a failed backup is a banner on every admin page until a backup succeeds or it's dismissed. A restore leaves out pg_search's BM25 indexes, which it can't read back from a dump, and the server makes them again on start (§7.1, §19) |
 
 ## 26. Open questions
 

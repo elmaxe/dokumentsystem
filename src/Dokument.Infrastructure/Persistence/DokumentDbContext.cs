@@ -1,5 +1,6 @@
 using Dokument.Application.Files;
 using Dokument.Domain.Audit;
+using Dokument.Domain.Backups;
 using Dokument.Domain.Files;
 using Dokument.Domain.Filing;
 using Dokument.Domain.Identity;
@@ -44,7 +45,9 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
     public DbSet<FilingRule> FilingRules => Set<FilingRule>();
     public DbSet<NodeFiling> NodeFilings => Set<NodeFiling>();
     public DbSet<Share> Shares => Set<Share>();
+    public DbSet<Link> Links => Set<Link>();
     public DbSet<BlobTranscript> BlobTranscripts => Set<BlobTranscript>();
+    public DbSet<Backup> Backups => Set<Backup>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -83,6 +86,37 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(s => new { s.NodeId, s.GranteeUserId }).IsUnique();
             e.HasIndex(s => s.GranteeUserId);
+        });
+
+        modelBuilder.Entity<Link>(e =>
+        {
+            e.ToTable("links");
+            e.HasKey(l => l.Id);
+            e.Property(l => l.Id).HasColumnName("id");
+            e.Property(l => l.NodeId).HasColumnName("node_id");
+            e.Property(l => l.Token)
+                .HasColumnName("token")
+                .HasConversion(t => t.Value, v => LinkToken.Parse(v));
+            e.Property(l => l.AllowDownload).HasColumnName("allow_download");
+            e.Property(l => l.PasswordHash)
+                .HasColumnName("password_hash")
+                .HasConversion(h => h!.ToBytes(), b => PasswordHash.FromBytes(b));
+            e.Property(l => l.ExpiresAt).HasColumnName("expires_at");
+            e.Property(l => l.CreatedBy).HasColumnName("created_by");
+            e.Property(l => l.CreatedAt).HasColumnName("created_at");
+            e.Property(l => l.RevokedAt).HasColumnName("revoked_at");
+            e.HasOne<Node>()
+                .WithMany()
+                .HasForeignKey(l => l.NodeId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(l => l.CreatedBy)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(l => l.Token).IsUnique();
+
+            // One working link per node; turned-off ones stay for the audit trail.
+            e.HasIndex(l => l.NodeId).IsUnique().HasFilter("revoked_at IS NULL");
         });
 
         modelBuilder.Entity<Setting>(e =>
@@ -156,6 +190,7 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
 
         ConfigureFiles(modelBuilder);
         ConfigureJobs(modelBuilder);
+        ConfigureBackups(modelBuilder);
         ConfigurePreviews(modelBuilder);
         ConfigureSearch(modelBuilder);
         ConfigureTags(modelBuilder);
@@ -204,6 +239,57 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
             e.HasIndex(j => new { j.Type, j.Subject });
         });
     }
+
+    private static void ConfigureBackups(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Backup>(e =>
+        {
+            e.ToTable("backups");
+            e.HasKey(b => b.Id);
+            e.Property(b => b.Id).HasColumnName("id");
+            e.Property(b => b.Trigger)
+                .HasColumnName("trigger")
+                .HasConversion(LowercaseEnum<BackupTrigger>());
+            e.Property(b => b.RequestedBy).HasColumnName("requested_by");
+            e.Property(b => b.ScheduledFor).HasColumnName("scheduled_for");
+            e.Property(b => b.Status)
+                .HasColumnName("status")
+                .HasConversion(LowercaseEnum<BackupStatus>());
+            e.Property(b => b.QueuedAt).HasColumnName("queued_at");
+            e.Property(b => b.StartedAt).HasColumnName("started_at");
+            e.Property(b => b.FinishedAt).HasColumnName("finished_at");
+            e.Property(b => b.LockedUntil).HasColumnName("locked_until");
+            e.Property(b => b.Name).HasColumnName("name");
+            e.Property(b => b.DatabaseBytes).HasColumnName("database_bytes");
+            e.Property(b => b.ManifestBytes).HasColumnName("manifest_bytes");
+            e.Property(b => b.Error)
+                .HasColumnName("error")
+                .HasConversion(
+                    new ValueConverter<BackupError?, string?>(
+                        v => v == null ? null : SnakeCase(v.Value.ToString()),
+                        v => v == null ? null : Enum.Parse<BackupError>(v.Replace("_", ""), true)
+                    )
+                );
+            e.Property(b => b.ErrorDetail).HasColumnName("error_detail");
+            e.Property(b => b.Dismissed).HasColumnName("dismissed");
+            e.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(b => b.RequestedBy)
+                .OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(b => b.ScheduledFor).IsUnique();
+            e.HasIndex(b => b.QueuedAt);
+        });
+    }
+
+    private static string SnakeCase(string name) =>
+        string.Concat(
+            name.Select(
+                (c, i) =>
+                    i > 0 && char.IsUpper(c)
+                        ? "_" + char.ToLowerInvariant(c)
+                        : char.ToLowerInvariant(c).ToString()
+            )
+        );
 
     private static void ConfigurePreviews(ModelBuilder modelBuilder)
     {
