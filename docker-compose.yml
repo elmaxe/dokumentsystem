@@ -1,12 +1,12 @@
-# Dokumentsystem on a NAS. Copy .env.example to .env, fill it in, then run `docker compose up -d`.
+# Dokumentsystem. Copy .env.example to .env, fill it in, then run `docker compose up -d`.
 # Optional services are behind profiles, e.g. `docker compose --profile office --profile ml up -d`.
-# See docs/design.md §4.
+# See docs/guide/install.md.
 
 name: dokumentsystem
 
 x-app: &app
   image: ${DOKUMENT_IMAGE:-ghcr.io/elmaxe/dokumentsystem}:${DOKUMENT_VERSION:-edge}
-  # Runs as your NAS user so files on the data shares get the owner you expect (docs/design.md §4.2).
+  # Runs as your user so files on the data shares get the owner you expect (docs/design.md §4.2).
   user: "${PUID:-1000}:${PGID:-1000}"
   restart: unless-stopped
 

@@ -1,19 +1,18 @@
 # Dokumentsystem
 
-A self-hosted, free and open-source alternative to Google Drive, in the spirit of Immich. Built to run on a home NAS.
+A self-hosted, free and open-source alternative to Google Drive, in the spirit of Immich: your files, scans, photos and recordings on your own server, searchable down to the text in them, shared with the people you choose. Web app and mobile app.
 
-Status: roadmap M0 (foundations). The design is in [docs/design.md](docs/design.md).
+Status: milestones M0–M6 are built (files, search, sharing, the mobile app and operations). The design is in [docs/design.md](docs/design.md).
 
-## Run it on a NAS
+## Run it
 
-You need Docker with Compose v2.
+You need a 64-bit Linux machine with Docker and Compose v2, and an OpenID Connect identity provider for sign-in.
 
-1. Copy `docker-compose.yml` and `.env.example` into a folder on the NAS, and rename `.env.example` to `.env`.
-2. In `.env`, set `DB_PASSWORD`, your `PUID`/`PGID` (`id` shows them), and the data locations. Keep `DB_DATA_LOCATION` on a local disk, not a network share.
-   - For sign-in, set `PUBLIC_URL` and the `OIDC_*` values for your identity provider ([design §5](docs/design.md#5-authentication-and-sessions)).
-3. Run `docker compose up -d` and open `http://<nas>:8080`.
+1. Take `docker-compose.yml` and `env.example` from the [latest release](https://github.com/elmaxe/dokumentsystem/releases/latest), and rename `env.example` to `.env`.
+2. Fill in `.env`: the database password, your user and group ids, where files are kept, the public address and the sign-in values.
+3. Run `docker compose up -d`.
 
-Optional services are Compose profiles: `--profile office` (Office previews through Gotenberg), `--profile ml` (machine learning: speech to text for now; [ml/README.md](ml/README.md)) and `--profile clamav` (virus scanning, not used in v1).
+The guides in [docs/guide](docs/guide/README.md) cover each step, plus [configuration](docs/guide/configuration.md), [backup and restore](docs/guide/backup-and-restore.md), [upgrades](docs/guide/upgrade.md), the [command line](docs/guide/cli.md) and [telemetry](docs/guide/telemetry.md).
 
 ## Develop
 
