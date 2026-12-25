@@ -80,6 +80,7 @@ IResourceBuilder<ProjectResource> AddRole(string role, string? launchProfile) =>
         .WithEnvironment("Storage__OriginalsPath", Path.Combine(dataRoot, "originals"))
         .WithEnvironment("Storage__DerivedPath", Path.Combine(dataRoot, "derived"))
         .WithEnvironment("Storage__BackupsPath", Path.Combine(dataRoot, "backups"))
+        .WithEnvironment("Storage__ExportsPath", Path.Combine(dataRoot, "exports"))
         .WithReference(database)
         .WaitFor(database);
 
@@ -129,6 +130,7 @@ else
         .WithEnvironment("Storage__OriginalsPath", "/data/originals")
         .WithEnvironment("Storage__DerivedPath", "/data/derived")
         .WithEnvironment("Storage__BackupsPath", "/data/backups")
+        .WithEnvironment("Storage__ExportsPath", "/data/exports")
         .WithReference(database)
         .WithOtlpExporter()
         .WithHttpEndpoint(targetPort: 8080)

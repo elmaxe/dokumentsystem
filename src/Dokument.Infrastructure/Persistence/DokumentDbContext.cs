@@ -1,6 +1,7 @@
 using Dokument.Application.Files;
 using Dokument.Domain.Audit;
 using Dokument.Domain.Backups;
+using Dokument.Domain.Exports;
 using Dokument.Domain.Files;
 using Dokument.Domain.Filing;
 using Dokument.Domain.Identity;
@@ -51,6 +52,7 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
     public DbSet<Backup> Backups => Set<Backup>();
     public DbSet<IntegrityCheck> IntegrityChecks => Set<IntegrityCheck>();
     public DbSet<IntegrityProblem> IntegrityProblems => Set<IntegrityProblem>();
+    public DbSet<Export> Exports => Set<Export>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -195,6 +197,7 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
         ConfigureJobs(modelBuilder);
         ConfigureBackups(modelBuilder);
         ConfigureIntegrity(modelBuilder);
+        ConfigureExports(modelBuilder);
         ConfigurePreviews(modelBuilder);
         ConfigureSearch(modelBuilder);
         ConfigureTags(modelBuilder);
@@ -353,6 +356,55 @@ public sealed class DokumentDbContext(DbContextOptions<DokumentDbContext> option
                 .HasForeignKey(p => p.CheckId)
                 .OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(p => new { p.CheckId, p.Kind });
+        });
+    }
+
+    private static void ConfigureExports(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Export>(e =>
+        {
+            e.ToTable("exports");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.Trigger)
+                .HasColumnName("trigger")
+                .HasConversion(LowercaseEnum<ExportTrigger>());
+            e.Property(x => x.RequestedBy).HasColumnName("requested_by");
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.IncludeVersions).HasColumnName("include_versions");
+            e.Property(x => x.AfterBackupId).HasColumnName("after_backup_id");
+            e.Property(x => x.Folder).HasColumnName("folder");
+            e.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasConversion(LowercaseEnum<ExportStatus>());
+            e.Property(x => x.QueuedAt).HasColumnName("queued_at");
+            e.Property(x => x.StartedAt).HasColumnName("started_at");
+            e.Property(x => x.FinishedAt).HasColumnName("finished_at");
+            e.Property(x => x.LockedUntil).HasColumnName("locked_until");
+            e.Property(x => x.StopRequested).HasColumnName("stop_requested");
+            e.Property(x => x.FilesTotal).HasColumnName("files_total");
+            e.Property(x => x.FilesDone).HasColumnName("files_done");
+            e.Property(x => x.BytesTotal).HasColumnName("bytes_total");
+            e.Property(x => x.BytesDone).HasColumnName("bytes_done");
+            e.Property(x => x.Copied).HasColumnName("copied");
+            e.Property(x => x.Removed).HasColumnName("removed");
+            e.Property(x => x.Skipped).HasColumnName("skipped");
+            e.Property(x => x.SkippedFiles).HasColumnName("skipped_files");
+            e.Property(x => x.Error).HasColumnName("error");
+            e.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(x => x.RequestedBy)
+                .OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Backup>()
+                .WithMany()
+                .HasForeignKey(x => x.AfterBackupId)
+                .OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.AfterBackupId).IsUnique();
+            e.HasIndex(x => x.QueuedAt);
         });
     }
 

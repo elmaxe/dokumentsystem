@@ -93,6 +93,7 @@ public static class AdminEndpoints
         admin.MapJobEndpoints();
         admin.MapBackupEndpoints();
         admin.MapFileCheckEndpoints();
+        admin.MapExportEndpoints();
         return api;
     }
 

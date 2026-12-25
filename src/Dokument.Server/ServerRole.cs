@@ -134,6 +134,10 @@ public static class ServerRole
         Directory.CreateDirectory(Path.Combine(storage.OriginalsPath, "tmp"));
         Directory.CreateDirectory(storage.DerivedPath);
         Directory.CreateDirectory(storage.BackupsPath);
+        if (!string.IsNullOrWhiteSpace(storage.ExportsPath))
+        {
+            Directory.CreateDirectory(storage.ExportsPath);
+        }
     }
 }
 

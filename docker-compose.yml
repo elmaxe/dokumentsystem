@@ -31,6 +31,8 @@ x-app-env: &app-env
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
   OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
   TZ: ${TZ:-Etc/UTC}
+  # Exports are off until EXPORT_LOCATION is set (docs/design.md §7.1).
+  Storage__ExportsPath: ${EXPORT_LOCATION:+/data/exports}
 
 services:
   server:
@@ -49,6 +51,8 @@ services:
       - ${ORIGINALS_LOCATION:?Set ORIGINALS_LOCATION in .env}:/data/originals
       - ${DERIVED_LOCATION:?Set DERIVED_LOCATION in .env}:/data/derived
       - ${BACKUP_LOCATION:?Set BACKUP_LOCATION in .env}:/data/backups
+      # Without EXPORT_LOCATION this is the backups folder again, and unused.
+      - ${EXPORT_LOCATION:-${BACKUP_LOCATION}}:/data/exports:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -63,6 +67,7 @@ services:
       - ${ORIGINALS_LOCATION}:/data/originals:ro
       - ${DERIVED_LOCATION}:/data/derived
       - ${BACKUP_LOCATION}:/data/backups
+      - ${EXPORT_LOCATION:-${BACKUP_LOCATION}}:/data/exports
     read_only: true
     tmpfs:
       - /tmp
