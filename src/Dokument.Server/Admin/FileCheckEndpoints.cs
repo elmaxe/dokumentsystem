@@ -299,7 +299,7 @@ public static class FileCheckEndpoints
     }
 
     /// <summary>Quotes a CSV cell, and keeps a spreadsheet from reading it as a formula.</summary>
-    private static string Cell(string? value)
+    internal static string Cell(string? value)
     {
         if (string.IsNullOrEmpty(value))
         {

@@ -4522,6 +4522,220 @@
         }
       }
     },
+    "/api/v1/admin/audit": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "The audit log, newest first, 50 at a time. Pass the last entry's at and id as before and beforeId for older ones.",
+        "operationId": "AdminListAudit",
+        "parameters": [
+          {
+            "name": "person",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "what",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "beforeId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/audit.csv": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "What the same filters show, as CSV, at most 100,000 rows.",
+        "operationId": "AdminAuditCsv",
+        "parameters": [
+          {
+            "name": "person",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "what",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings/audit": {
+      "put": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "How many months the audit log is kept: 3, 6, 12, 24, 60, or null for forever.",
+        "operationId": "AdminPutAuditSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuditSettingsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditSettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/system": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "description": "Versions, the latest backup, file check and export, job counts, sizes, and whether Office previews and virus scanning answer. Machine learning has its own status endpoint.",
+        "operationId": "AdminGetSystem",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/tag-rules": {
       "get": {
         "tags": [
@@ -5113,6 +5327,161 @@
           },
           "trashed": {
             "type": "boolean"
+          }
+        }
+      },
+      "AuditActorKind": {
+        "enum": [
+          "user",
+          "link",
+          "system",
+          "apiKey"
+        ]
+      },
+      "AuditEntryDto": {
+        "required": [
+          "id",
+          "at",
+          "actorKind",
+          "actorUserId",
+          "actorName",
+          "actorEmail",
+          "action",
+          "targetNodeId",
+          "target",
+          "details",
+          "ip",
+          "userAgent"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actorKind": {
+            "$ref": "#/components/schemas/AuditActorKind"
+          },
+          "actorUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "actorName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "actorEmail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "action": {
+            "type": "string"
+          },
+          "targetNodeId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "target": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            ]
+          },
+          "ip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userAgent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AuditPageDto": {
+        "required": [
+          "keepMonths",
+          "choices",
+          "oldestAt",
+          "entries",
+          "more"
+        ],
+        "type": "object",
+        "properties": {
+          "keepMonths": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": [
+                "null",
+                "integer"
+              ],
+              "format": "int32"
+            }
+          },
+          "oldestAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntryDto"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AuditSettingsDto": {
+        "required": [
+          "keepMonths"
+        ],
+        "type": "object",
+        "properties": {
+          "keepMonths": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -6032,6 +6401,21 @@
           "admin",
           "command"
         ]
+      },
+      "ExtensionDto": {
+        "required": [
+          "name",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
       },
       "ExtraFileDto": {
         "required": [
@@ -7245,6 +7629,9 @@
           "failed"
         ]
       },
+      "JsonObject": {
+        "type": "object"
+      },
       "KeepForeverRequest": {
         "required": [
           "keepForever"
@@ -7253,6 +7640,32 @@
         "properties": {
           "keepForever": {
             "type": "boolean"
+          }
+        }
+      },
+      "LatestDto": {
+        "required": [
+          "at",
+          "status",
+          "problems",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "problems": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -8787,6 +9200,21 @@
           }
         }
       },
+      "ServiceStatusDto": {
+        "required": [
+          "address",
+          "probe"
+        ],
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "probe": {
+            "$ref": "#/components/schemas/ProbeResult"
+          }
+        }
+      },
       "SessionInfo": {
         "required": [
           "id",
@@ -9193,6 +9621,124 @@
             "items": {
               "$ref": "#/components/schemas/TagSuggestion"
             }
+          }
+        }
+      },
+      "SystemDto": {
+        "required": [
+          "version",
+          "postgresVersion",
+          "extensions",
+          "storedBytes",
+          "databaseBytes",
+          "backupsBytes",
+          "lastBackup",
+          "lastGoodBackupAt",
+          "lastFileCheck",
+          "lastExport",
+          "jobsRunning",
+          "jobsWaiting",
+          "jobsFailed",
+          "office",
+          "scanner"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "postgresVersion": {
+            "type": "string"
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtensionDto"
+            }
+          },
+          "storedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "databaseBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "backupsBytes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "lastBackup": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LatestDto"
+              }
+            ]
+          },
+          "lastGoodBackupAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastFileCheck": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LatestDto"
+              }
+            ]
+          },
+          "lastExport": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LatestDto"
+              }
+            ]
+          },
+          "jobsRunning": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "jobsWaiting": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "jobsFailed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "office": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ServiceStatusDto"
+              }
+            ]
+          },
+          "scanner": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ServiceStatusDto"
+              }
+            ]
           }
         }
       },

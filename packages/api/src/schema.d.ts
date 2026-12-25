@@ -2182,6 +2182,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The audit log, newest first, 50 at a time. Pass the last entry's at and id as before and beforeId for older ones. */
+        get: operations["AdminListAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What the same filters show, as CSV, at most 100,000 rows. */
+        get: operations["AdminAuditCsv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description How many months the audit log is kept: 3, 6, 12, 24, 60, or null for forever. */
+        put: operations["AdminPutAuditSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/system": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Versions, the latest backup, file check and export, job counts, sizes, and whether Office previews and virus scanning answer. Machine learning has its own status endpoint. */
+        get: operations["AdminGetSystem"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/tag-rules": {
         parameters: {
             query?: never;
@@ -2329,6 +2397,39 @@ export interface components {
             version: number;
             current: boolean;
             trashed: boolean;
+        };
+        /** @enum {unknown} */
+        AuditActorKind: "user" | "link" | "system" | "apiKey";
+        AuditEntryDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            actorKind: components["schemas"]["AuditActorKind"];
+            /** Format: uuid */
+            actorUserId: null | string;
+            actorName: null | string;
+            actorEmail: null | string;
+            action: string;
+            /** Format: uuid */
+            targetNodeId: null | string;
+            target: null | string;
+            details: null | components["schemas"]["JsonObject"];
+            ip: null | string;
+            userAgent: null | string;
+        };
+        AuditPageDto: {
+            /** Format: int32 */
+            keepMonths: null | number;
+            choices: (null | number)[];
+            /** Format: date-time */
+            oldestAt: null | string;
+            entries: components["schemas"]["AuditEntryDto"][];
+            more: boolean;
+        };
+        AuditSettingsDto: {
+            /** Format: int32 */
+            keepMonths: null | number;
         };
         AuthConfig: {
             enabled: boolean;
@@ -2554,6 +2655,10 @@ export interface components {
         ExportStatus: "queued" | "running" | "done" | "stopped" | "failed";
         /** @enum {unknown} */
         ExportTrigger: "afterBackup" | "admin" | "command";
+        ExtensionDto: {
+            name: string;
+            version: string;
+        };
         ExtraFileDto: {
             path: string;
             /** Format: int64 */
@@ -2867,8 +2972,18 @@ export interface components {
         };
         /** @enum {unknown} */
         JobStatus: "queued" | "running" | "done" | "failed";
+        JsonObject: Record<string, never>;
         KeepForeverRequest: {
             keepForever: boolean;
+        };
+        LatestDto: {
+            /** Format: date-time */
+            at: string;
+            status: string;
+            /** Format: int32 */
+            problems: number;
+            /** Format: int32 */
+            count: number;
         };
         LinkDto: {
             /** Format: uuid */
@@ -3260,6 +3375,10 @@ export interface components {
             name: string;
             version: string;
         };
+        ServiceStatusDto: {
+            address: string;
+            probe: components["schemas"]["ProbeResult"];
+        };
         SessionInfo: {
             /** Format: uuid */
             id: string;
@@ -3359,6 +3478,30 @@ export interface components {
             items: components["schemas"]["SuggestionDto"][];
             terms: string[];
             tags: components["schemas"]["TagSuggestion"][];
+        };
+        SystemDto: {
+            version: string;
+            postgresVersion: string;
+            extensions: components["schemas"]["ExtensionDto"][];
+            /** Format: int64 */
+            storedBytes: number;
+            /** Format: int64 */
+            databaseBytes: number;
+            /** Format: int64 */
+            backupsBytes: null | number;
+            lastBackup: null | components["schemas"]["LatestDto"];
+            /** Format: date-time */
+            lastGoodBackupAt: null | string;
+            lastFileCheck: null | components["schemas"]["LatestDto"];
+            lastExport: null | components["schemas"]["LatestDto"];
+            /** Format: int32 */
+            jobsRunning: number;
+            /** Format: int32 */
+            jobsWaiting: number;
+            /** Format: int32 */
+            jobsFailed: number;
+            office: null | components["schemas"]["ServiceStatusDto"];
+            scanner: null | components["schemas"]["ServiceStatusDto"];
         };
         TagDto: {
             name: string;
@@ -7080,6 +7223,122 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminListAudit: {
+        parameters: {
+            query?: {
+                person?: string;
+                what?: string[];
+                from?: string;
+                to?: string;
+                q?: string;
+                before?: string;
+                beforeId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPageDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+        };
+    };
+    AdminAuditCsv: {
+        parameters: {
+            query?: {
+                person?: string;
+                what?: string[];
+                from?: string;
+                to?: string;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+        };
+    };
+    AdminPutAuditSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuditSettingsDto"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditSettingsDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+        };
+    };
+    AdminGetSystem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemDto"];
+                };
             };
         };
     };

@@ -94,6 +94,8 @@ public static class AdminEndpoints
         admin.MapBackupEndpoints();
         admin.MapFileCheckEndpoints();
         admin.MapExportEndpoints();
+        admin.MapAuditEndpoints();
+        admin.MapSystemEndpoints();
         return api;
     }
 

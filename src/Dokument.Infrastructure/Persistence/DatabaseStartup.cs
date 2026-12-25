@@ -43,6 +43,7 @@ public static class DatabaseStartup
             logger.LogInformation("Applying database migrations");
             await db.Database.MigrateAsync(ct);
             await EnsureSearchIndexesAsync(db, logger, ct);
+            await Audit.AuditPartitions.EnsureAsync(db, DateTimeOffset.UtcNow, ct);
             return;
         }
 
